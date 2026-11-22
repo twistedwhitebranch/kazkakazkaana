@@ -1,6 +1,6 @@
 script_name("DPKT meniu")
 script_author("Dex")
-script_version("2.18.7")
+script_version("2.18.8")
 
 require "lib.moonloader"
 local sampev = require "lib.samp.events"
@@ -3238,6 +3238,9 @@ end
 -- Po kiekvieno atnaujinimo čia pridedamas naujas įrašas (ir pakeičiamas script_version).
 -- Versijų istorija (naujausia viršuje). Rodoma skiltyje „Pakeitimai“.
 local PAKEITIMAI = {
+    { versija = "2.18.8", pakeitimai = {
+        "Direktoriuose prie pasirinkto darbo mygtukas „Užsidėti direktorių“: skiria tau to darbo direktorių ir palieka uždėtą, po to atnaujina /direkt lentelę.",
+    } },
     { versija = "2.18.7", pakeitimai = {
         "Aktyvumo lentelėje prie datos pilkai rodoma savaitės diena, pvz. „2026-11-03 (Antradienis)“.",
         "Kai laikotarpio viduryje prasideda nauja savaitė, prie pirmadienio prirašoma „nauja savaitė“, pvz. „2026-11-09 (Pirmadienis – nauja savaitė)“.",
@@ -4139,6 +4142,38 @@ TURINYS.direktoriai = function()
 
     local darbas = e.id and darbasPagalId(e.id)
     local w = 230
+    -- skiria sau šio darbo direktorių ir palieka uždėtą (patikros jį nusiima pačios)
+    if spalvotasMygtukas("Užsidėti direktorių", MYGTUKAS_ZALIAS, imgui.ImVec2(w, 0)) then
+        local as = manoNickas()
+        if not darbas then klaida("Nežinomas šio darbo direktoriaus ID.")
+        elseif uzimtas then klaida("Palauk, kol baigsis ankstesnis veiksmas.")
+        elseif not as then klaida("Nepavyko gauti tavo ID.")
+        else
+            uzimtas = true
+            prieiga.klaida = nil
+            lua_thread.create(function()
+                -- kaip ir patikrose: pirma nuimam esamą (jei esi kito darbo direktorius), tada uždedam
+                siusti(string.format(KOMANDOS.direktorius, as, 0))
+                prieiga.pauze()
+                if not prieiga.klaida then
+                    siusti(string.format(KOMANDOS.direktorius, as, darbas.id))
+                    pranesimas(string.format("Skyrei sau %s direktorių.", darbas.pavadinimas))
+                    prieiga.pauze()
+                end
+                uzimtas = false
+                if prieiga.klaida then
+                    klaida("Neturi prieigos prie " .. tostring(prieiga.klaida) .. ".")
+                    return
+                end
+                siusti("/direkt")   -- atnaujinam Direktorių lentelę
+            end)
+        end
+    end
+    if imgui.IsItemHovered() then
+        imgui.SetTooltip(string.format("Skiria tau šio darbo direktorių (%s) ir palieka uždėtą",
+            KOMANDOS.direktorius:match("^(/%S+)")))
+    end
+
     if imgui.Button("Tikrinti darbo /dfondas", imgui.ImVec2(w, 0)) then
         if darbas then vykdytiDirektoriausSeka(darbas, "/dfondas") else klaida("Nežinomas šio darbo direktoriaus ID.") end
     end

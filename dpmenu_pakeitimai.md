@@ -4,6 +4,9 @@ Autorius: Dex. Naujausia versija viršuje.
 
 Versijos: 1 – dialogų versija, 2 – mimgui. 2.x.x: vidurinis skaičius keičiasi su didesniais pakeitimais, paskutinis – su smulkiais.
 
+## 2.18.8
+- Direktoriuose prie pasirinkto darbo mygtukas „Užsidėti direktorių“: skiria tau to darbo direktorių ir palieka uždėtą, po to atnaujina /direkt lentelę.
+
 ## 2.18.7
 - Aktyvumo lentelėje prie datos pilkai rodoma savaitės diena, pvz. „2026-11-03 (Antradienis)“.
 - Kai laikotarpio viduryje prasideda nauja savaitė, prie pirmadienio prirašoma „nauja savaitė“, pvz. „2026-11-09 (Pirmadienis – nauja savaitė)“.
