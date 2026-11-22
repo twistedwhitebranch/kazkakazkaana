@@ -1,6 +1,6 @@
 script_name("DPKT meniu")
 script_author("Dex")
-script_version("2.18.6")
+script_version("2.18.7")
 
 require "lib.moonloader"
 local sampev = require "lib.samp.events"
@@ -46,6 +46,28 @@ end
 local koduote = require 'encoding'
 koduote.default = 'cp1257'
 local u8 = koduote.UTF8
+
+-- "2026-11-03" -> "Pirmadienis" (savaitės diena lietuviškai), arba nil jei neatpažinta
+function savaitesDiena(data)
+    local y, m, d = tostring(data or ""):match("^(%d%d%d%d)%-(%d%d)%-(%d%d)")
+    if not y then return nil end
+    local ok, w = pcall(function()
+        return tonumber(os.date("%w", os.time({ year = tonumber(y), month = tonumber(m), day = tonumber(d), hour = 12 })))
+    end)
+    if not ok or not w then return nil end
+    local vardai = { [0] = "Sekmadienis", "Pirmadienis", "Antradienis", "Trečiadienis",
+                     "Ketvirtadienis", "Penktadienis", "Šeštadienis" }
+    return vardai[w]
+end
+
+-- "2026-11-03" -> "2026-11-03 (Antradienis)" (datai lentelėje)
+-- zymetiSavaite: pirmadienį prirašoma, kad prasideda nauja savaitė
+function dataSuSavaite(data, zymetiSavaite)
+    local sd = savaitesDiena(data)
+    if not sd then return tostring(data) end
+    if zymetiSavaite and sd == "Pirmadienis" then sd = sd .. " – nauja savaitė" end
+    return tostring(data) .. " (" .. sd .. ")"
+end
 
 -- retai naudojamos konstantos vienoje lentelėje (Lua leidžia ne daugiau kaip 200 lokalių kintamųjų)
 local KONST = {}
@@ -3216,6 +3238,10 @@ end
 -- Po kiekvieno atnaujinimo čia pridedamas naujas įrašas (ir pakeičiamas script_version).
 -- Versijų istorija (naujausia viršuje). Rodoma skiltyje „Pakeitimai“.
 local PAKEITIMAI = {
+    { versija = "2.18.7", pakeitimai = {
+        "Aktyvumo lentelėje prie datos pilkai rodoma savaitės diena, pvz. „2026-11-03 (Antradienis)“.",
+        "Kai laikotarpio viduryje prasideda nauja savaitė, prie pirmadienio prirašoma „nauja savaitė“, pvz. „2026-11-09 (Pirmadienis – nauja savaitė)“.",
+    } },
     { versija = "2.18.6", pakeitimai = {
         "/aktyvumas su nicku ar ID (pvz. /aktyvumas Vardas_Pavarde arba /aktyvumas 54) atidaro Aktyvumą ir įrašo tą nicką į laukelį „Nickas“. Be argumento – kaip anksčiau.",
     } },
@@ -4383,16 +4409,30 @@ TURINYS.fondai = function()
 end
 
 KONST.AKTYVUMO_STULPELIAI = {
-    { "Data", 110 }, { "Žaidė", 210 }, { "Pravažiavo", 120 }, { "Žuvys", 120 }, { "Patirtis", 0 },
+    { "Data", 200 }, { "Žaidė", 210 }, { "Pravažiavo", 120 }, { "Žuvys", 120 }, { "Patirtis", 0 },
 }
 
 -- viena lentelės eilutė; paspaudus bet kur ant eilutės, ji nukopijuojama
 -- raudona = visa eilutė raudonai (pvz. diena, kai žaidėjas įsidarbino)
 local function aktyvumoEilute(reiksmes, raktas, raudona)
-    if raudona then imgui.PushStyleColor(imgui.Col.Text, SPALVA_RAUDONA) end
-    local paspausta = imgui.Selectable(tostring(reiksmes[1]) .. "##akt_" .. raktas,
-        kopijavimas.raktas == raktas and localClock() - kopijavimas.t < 1.5, imgui.SelectableFlags.SpanAllColumns)
-    if raudona then imgui.PopStyleColor() end
+    local pazymeta = kopijavimas.raktas == raktas and localClock() - kopijavimas.t < 1.5
+    -- "2026-11-03 (Antradienis)": data įprasta (ar raudona) spalva, savaitės diena pilkai
+    local data, diena = tostring(reiksmes[1]):match("^(%d%d%d%d%-%d%d%-%d%d) (%(.+%))$")
+    local paspausta
+    if data then
+        local p = imgui.GetCursorScreenPos()
+        paspausta = imgui.Selectable("##akt_" .. raktas, pazymeta, imgui.SelectableFlags.SpanAllColumns)
+        local spalvos = imgui.GetStyle().Colors
+        local dl = imgui.GetWindowDrawList()
+        dl:AddText(p, imgui.ColorConvertFloat4ToU32(raudona and SPALVA_RAUDONA or spalvos[imgui.Col.Text]), data)
+        dl:AddText(imgui.ImVec2(p.x + imgui.CalcTextSize(data .. " ").x, p.y),
+            imgui.ColorConvertFloat4ToU32(spalvos[imgui.Col.TextDisabled]), diena)
+    else
+        if raudona then imgui.PushStyleColor(imgui.Col.Text, SPALVA_RAUDONA) end
+        paspausta = imgui.Selectable(tostring(reiksmes[1]) .. "##akt_" .. raktas, pazymeta,
+            imgui.SelectableFlags.SpanAllColumns)
+        if raudona then imgui.PopStyleColor() end
+    end
     kopijavimas.uzuomina(raktas)
     if paspausta then kopijavimas.kopijuoti(table.concat(reiksmes, " | "), raktas) end
     imgui.NextColumn()
@@ -4523,11 +4563,13 @@ TURINYS.aktyvumas = function()
         local pasikeite = d.darboPav and vakarDarbas and d.darboPav ~= vakarDarbas and not isidarbino(d)
         if d.darboPav then vakarDarbas = d.darboPav end
         local e
+        -- pirmos eilutės nežymim: savaitės pradžia svarbi tik laikotarpio viduryje
+        local dataTekstu = dataSuSavaite(d.data, #dienuEilutes > 0)
         if d.minutes then
-            e = { d.data, d.minutes .. " min", string.format("%.2f km", d.km or 0),
+            e = { dataTekstu, d.minutes .. " min", string.format("%.2f km", d.km or 0),
                   formatuotiSuma(d.zuvys or 0) .. " €", d.xp and (d.xp .. " XP") or "-" }
         else
-            e = { d.data, "Negautas atsakymas", "-", "-", "-" }
+            e = { dataTekstu, "Negautas atsakymas", "-", "-", "-" }
         end
         for _, v in ipairs((infoReiksmes(d))) do e[#e + 1] = v end
         for _, v in ipairs((darboReiksmes(d))) do e[#e + 1] = v end
@@ -4568,7 +4610,11 @@ TURINYS.aktyvumas = function()
     -- stulpeliai: { pavadinimas, plotis (0 = automatiškai) }
     local stulpeliai = {}
     for i, st in ipairs(KONST.AKTYVUMO_STULPELIAI) do
-        stulpeliai[#stulpeliai + 1] = { st[1], (st[2] > 0 and st[2]) or ((#darboSt + #infoSt) > 0 and 150 or 0) }
+        local plotis = (st[2] > 0 and st[2]) or ((#darboSt + #infoSt) > 0 and 150 or 0)
+        if i == 1 then   -- data su savaitės diena ("... – nauja savaitė") - kad nenusikirptų
+            for _, e in ipairs(dienuEilutes) do plotis = math.max(plotis, math.floor(imgui.CalcTextSize(tostring(e[1])).x + 24)) end
+        end
+        stulpeliai[#stulpeliai + 1] = { st[1], plotis }
         if i == 1 and keitesi then
             local w = imgui.CalcTextSize("Darbas").x
             for _, e in ipairs(dienuEilutes) do w = math.max(w, imgui.CalcTextSize(tostring(e[2])).x) end
