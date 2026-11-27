@@ -4,6 +4,10 @@ Autorius: Dex. Naujausia versija viršuje.
 
 Versijos: 1 – dialogų versija, 2 – mimgui. 2.x.x: vidurinis skaičius keičiasi su didesniais pakeitimais, paskutinis – su smulkiais.
 
+## 2.18.10
+- F4 dabar visai nieko nedaro: SA-MP F4 apdorojimas išjungiamas pačiame samp.dll, tad nebėra nei „Returning to class selection after next death“ spamo, nei „F4 atšauktas“ žinutės.
+- Išjungus nustatymą „F4 nieko nedaro“, SA-MP F4 grąžinamas kaip buvo. Kitoms SA-MP versijoms F4 vieta ieškoma automatiškai; Nustatymuose rodoma, ar pavyko.
+
 ## 2.18.9
 - Pasikeitė GitHub vardas: atnaujinimai ir versijų sąrašas dabar imami iš twistedwhitebranch/kazkakazkaana.
 

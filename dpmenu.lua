@@ -1,6 +1,6 @@
 script_name("DPKT meniu")
 script_author("Dex")
-script_version("2.18.9")
+script_version("2.18.10")
 
 require "lib.moonloader"
 local sampev = require "lib.samp.events"
@@ -3238,6 +3238,10 @@ end
 -- Po kiekvieno atnaujinimo čia pridedamas naujas įrašas (ir pakeičiamas script_version).
 -- Versijų istorija (naujausia viršuje). Rodoma skiltyje „Pakeitimai“.
 local PAKEITIMAI = {
+    { versija = "2.18.10", pakeitimai = {
+        "F4 dabar visai nieko nedaro: SA-MP F4 apdorojimas išjungiamas pačiame samp.dll, tad nebėra nei „Returning to class selection after next death“ spamo, nei „F4 atšauktas“ žinutės.",
+        "Išjungus nustatymą „F4 nieko nedaro“, SA-MP F4 grąžinamas kaip buvo. Kitoms SA-MP versijoms F4 vieta ieškoma automatiškai; Nustatymuose rodoma, ar pavyko.",
+    } },
     { versija = "2.18.9", pakeitimai = {
         "Pasikeitė GitHub vardas: atnaujinimai ir versijų sąrašas dabar imami iš twistedwhitebranch/kazkakazkaana.",
     } },
@@ -5036,12 +5040,16 @@ TURINYS.nustatymai = function()
     zymimasis("slepti", "Slėpti chate eilutes, kurias renka scriptas", "/visidarbuotojai, /dfondas, /info, /skirtidir atsakymai patikros metu")
     zymimasis("chate", "Pranešimus rodyti ir chate", "ne tik skiltyje Statusas")
     zymimasis("pasveikinimas", "Rodyti žinutę įkėlus scriptą")
-    zymimasis("blokuotiF4", "F4 nieko nedaro", "atšaukia „Returning to class selection after next death“; veikia su SA-MP 0.3.7 R1, R3, R5")
-    if nust.blokuotiF4 and ui.sampVersija then
-        if ui.sampVersija:find("nežinoma", 1, true) then
-            T("   Tavo SA-MP versija " .. ui.sampVersija .. " – F4 atšaukimas neveiks.", SPALVA_RAUDONA)
+    zymimasis("blokuotiF4", "F4 nieko nedaro", "SA-MP F4 išjungiamas: nei „Returning to class selection after next death“, nei grįžimo į klasės pasirinkimą")
+    if nust.blokuotiF4 then
+        local b = ui.f4Busena
+        local ver = ui.sampVersija and (" (SA-MP " .. ui.sampVersija .. ")") or ""
+        if b == "isjungtas" then
+            TPilkas("   F4 išjungtas SA-MP kode" .. ver .. ".")
+        elseif b == "nerastas" then
+            T("   Šioje SA-MP versijoje F4 kodo nerasta" .. ver .. " – grįžimas atšaukiamas, bet žinutė chate liks.", SPALVA_RAUDONA)
         else
-            TPilkas("   Atpažinta SA-MP " .. ui.sampVersija .. ".")
+            TPilkas("   Ieškoma SA-MP F4 kodo...")
         end
     end
 
@@ -6261,6 +6269,76 @@ local klasesPasirinkimas = {
     baze = 0, o = nil, tikrinta = false,
 }
 
+-- SA-MP F4 kodas (kiekvieną kadrą):
+--   cmp [reg+0x2FA],0 / jne praleisti / push VK_F4 / call GetAsyncKeyState / je praleisti /
+--   mov [reg+0x2FA],1 / push "Returning to class selection..." / call CChat::AddInfoMessage / praleisti:
+-- Pakeitus jne (0x75) į jmp (0xEB) SA-MP F4 visai nebetikrina: nei žymos, nei žinutės chate.
+-- R1 vieta žinoma (samp.dll+0x7975); kitoms versijoms ieškoma .text sekcijoje pagal tą patį šabloną.
+-- Keičiama tik tada, kai baitai tiksliai sutampa, todėl kitokio samp.dll nesugadina.
+local function f4KodasTinka(a)
+    local function bt(o) return readMemory(a + o, 1, true) end
+    if bt(0) ~= 0x39 or bt(2) ~= 0xFA or bt(3) ~= 0x02 or bt(4) ~= 0 or bt(5) ~= 0 then return false end
+    if (bt(6) ~= 0x75 and bt(6) ~= 0xEB) or bt(8) ~= 0x6A or bt(9) ~= 0x73 then return false end
+    for o = 10, 40 do   -- netoliese turi būti "mov dword [reg+0x2FA], 1"
+        if bt(o) == 0xC7 and bt(o + 2) == 0xFA and bt(o + 3) == 0x02 and bt(o + 4) == 0 and bt(o + 5) == 0
+            and bt(o + 6) == 1 and bt(o + 7) == 0 and bt(o + 8) == 0 and bt(o + 9) == 0 then
+            return true
+        end
+    end
+    return false
+end
+
+-- F4 kodo adresas samp.dll'e arba nil (kol ieškoma ar nerasta). Paieška dalimis, kad žaidimas nestrigtų.
+function klasesPasirinkimas.f4Vieta()
+    local K = klasesPasirinkimas
+    if K.f4 or K.f4Nerasta then return K.f4 end
+    local b = getModuleHandle("samp.dll") or 0
+    if b == 0 then return nil end
+    if not K.f4Ieskoti then
+        if f4KodasTinka(b + 0x7975) then
+            K.f4 = b + 0x7975
+            derinimas.rasyti(string.format("F4: SA-MP F4 kodas rastas samp.dll+0x%X", K.f4 - b))
+            return K.f4
+        end
+        local kodoDydis = readMemory(b + readMemory(b + 0x3C, 4, true) + 0x1C, 4, true)   -- SizeOfCode
+        K.f4Ieskoti = { nuo = b + 0x1000, iki = b + 0x1000 + kodoDydis - 10 }
+    end
+    local p = K.f4Ieskoti
+    local galas = math.min(p.nuo + 0x10000, p.iki)
+    for a = p.nuo, galas do
+        if readMemory(a, 1, true) == 0x6A and readMemory(a + 1, 1, true) == 0x73 and f4KodasTinka(a - 8) then
+            K.f4 = a - 8
+            derinimas.rasyti(string.format("F4: SA-MP F4 kodas rastas samp.dll+0x%X", K.f4 - b))
+            return K.f4
+        end
+    end
+    p.nuo = galas + 1
+    if p.nuo >= p.iki then
+        K.f4Nerasta = true
+        derinimas.rasyti("F4: SA-MP F4 kodas nerastas, bus tik atšaukiama žyma")
+    end
+    return nil
+end
+
+-- kas 100 ms: įjungus nustatymą išjungiam SA-MP F4 (vienas baitas), išjungus - grąžinam.
+-- Jei F4 kodo nepavyko rasti, žyma atstatoma tik atleidus F4 (kitaip SA-MP kartotų žinutę).
+function klasesPasirinkimas.tvarkyti()
+    local K = klasesPasirinkimas
+    local vieta = K.f4Vieta()
+    if vieta then
+        local norim = nust.blokuotiF4 and 0xEB or 0x75
+        if readMemory(vieta + 6, 1, true) ~= norim then
+            writeMemory(vieta + 6, 1, norim, true)
+            derinimas.rasyti(nust.blokuotiF4 and "F4: išjungtas SA-MP kode" or "F4: grąžintas į SA-MP kodą")
+        end
+        ui.f4Busena = nust.blokuotiF4 and "isjungtas" or nil
+        if nust.blokuotiF4 then K.atstatyti() end   -- jei žyma įjungta dar prieš pakeitimą
+        return
+    end
+    ui.f4Busena = K.f4Nerasta and "nerastas" or "ieskoma"
+    if nust.blokuotiF4 and not isKeyDown(0x73) then K.atstatyti() end
+end
+
 -- grąžina true, jei vėliavėlė buvo įjungta (paspaustas F4) ir ją atstatėm
 function klasesPasirinkimas.atstatyti()
     local K = klasesPasirinkimas
@@ -6345,15 +6423,16 @@ function main()
         derinimas.rasyti(string.format("==================== DPKT meniu v%s įkeltas ====================", tostring(thisScript().version)))
     end
 
-    -- F4 apsauga: kas 100 ms atstatoma SA-MP "grįžti į klasės pasirinkimą po mirties" vėliavėlė
+    -- F4 apsauga: SA-MP F4 išjungiamas jo kode (žr. klasesPasirinkimas.tvarkyti); kas 100 ms tikrinama,
+    -- ar nustatymas nepasikeitė. Klaidos neužmuša gijos.
     lua_thread.create(function()
+        local klaidaRasyta = false
         while true do
             wait(100)
-            if nust.blokuotiF4 then
-                local ok, atstatyta = pcall(klasesPasirinkimas.atstatyti)
-                if ok and atstatyta then
-                    sampAddChatMessage(saugusLtu("* DPKT meniu: F4 atšauktas, į klasės pasirinkimą negrįši."), ZALIA)
-                end
+            local ok, err = pcall(klasesPasirinkimas.tvarkyti)
+            if not ok and not klaidaRasyta then
+                klaidaRasyta = true
+                derinimas.rasyti("F4 apsauga: klaida " .. tostring(err))
             end
         end
     end)
