@@ -4,6 +4,9 @@ Autorius: Dex. Naujausia versija viršuje.
 
 Versijos: 1 – dialogų versija, 2 – mimgui. 2.x.x: vidurinis skaičius keičiasi su didesniais pakeitimais, paskutinis – su smulkiais.
 
+## 2.18.9
+- Pasikeitė GitHub vardas: atnaujinimai ir versijų sąrašas dabar imami iš twistedwhitebranch/kazkakazkaana.
+
 ## 2.18.8
 - Direktoriuose prie pasirinkto darbo mygtukas „Užsidėti direktorių“: skiria tau to darbo direktorių ir palieka uždėtą, po to atnaujina /direkt lentelę.
 
@@ -117,7 +120,7 @@ Versijos: 1 – dialogų versija, 2 – mimgui. 2.x.x: vidurinis skaičius keič
 - Skiltis „Patikros statusas“ pervadinta į „Statusas“.
 
 ## 2.11.0 – Automatiniai atnaujinimai
-- Įkėlus scriptą tikrinama GitHub (d3xter1z/kazkakazkaana) ir, jei yra naujesnė versija, ji parsisiunčiama ir įdiegiama automatiškai.
+- Įkėlus scriptą tikrinama GitHub (twistedwhitebranch/kazkakazkaana) ir, jei yra naujesnė versija, ji parsisiunčiama ir įdiegiama automatiškai.
 - Parsiųstas failas patikrinamas (ar užsikrauna), senas išsaugomas kaip dpmenu.lua.bak, sugadintas atnaujinimas neįdiegiamas.
 - Po atnaujinimo chate ir statuse parašoma, iš kurios į kurią versiją atnaujinta.
 - Nustatymuose: „Automatiniai atnaujinimai“ ir „Tikrinti atnaujinimus dabar“.

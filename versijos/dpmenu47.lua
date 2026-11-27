@@ -3316,7 +3316,7 @@ do (function()
     local koduote = require "encoding"
     koduote.default = "CP1257"
     local utf8 = koduote.UTF8
-    local REPO = "https://raw.githubusercontent.com/d3xter1z/kazkakazkaana/main/"
+    local REPO = "https://raw.githubusercontent.com/twistedwhitebranch/kazkakazkaana/main/"
     local APLANKAS = getWorkingDirectory() .. "\\config\\dpkt"
     local PRISEGTA = APLANKAS .. "\\prisegta_versija.txt"
     local ATNAUJINTA = APLANKAS .. "\\atnaujinta.txt"

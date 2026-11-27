@@ -1,6 +1,6 @@
 script_name("DPKT meniu")
 script_author("Dex")
-script_version("2.18.8")
+script_version("2.18.9")
 
 require "lib.moonloader"
 local sampev = require "lib.samp.events"
@@ -2296,11 +2296,11 @@ end
 --   version.json ({"versija": "2.11.0"}) -> jei naujesnė, parsisiunčiam dpmenu.lua į laikiną failą,
 --   patikrinam, ar jis užsikrauna, pasidarom atsarginę kopiją (.bak), pakeičiam ir persikraunam.
 local atnaujinimai = {
-    REPO = "https://raw.githubusercontent.com/d3xter1z/kazkakazkaana/main/",
+    REPO = "https://raw.githubusercontent.com/twistedwhitebranch/kazkakazkaana/main/",
     -- raw.githubusercontent.com "main" po įkėlimo iki ~5 min. rodo seną turinį, todėl pirma per
     -- GitHub API sužinom paskutinio commit'o SHA ir siunčiam failus būtent iš jo
-    RAW = "https://raw.githubusercontent.com/d3xter1z/kazkakazkaana/",
-    API = "https://api.github.com/repos/d3xter1z/kazkakazkaana/commits/main",
+    RAW = "https://raw.githubusercontent.com/twistedwhitebranch/kazkakazkaana/",
+    API = "https://api.github.com/repos/twistedwhitebranch/kazkakazkaana/commits/main",
     busena = nil,        -- tekstas Nustatymams
     vyksta = false,
 }
@@ -3238,6 +3238,9 @@ end
 -- Po kiekvieno atnaujinimo čia pridedamas naujas įrašas (ir pakeičiamas script_version).
 -- Versijų istorija (naujausia viršuje). Rodoma skiltyje „Pakeitimai“.
 local PAKEITIMAI = {
+    { versija = "2.18.9", pakeitimai = {
+        "Pasikeitė GitHub vardas: atnaujinimai ir versijų sąrašas dabar imami iš twistedwhitebranch/kazkakazkaana.",
+    } },
     { versija = "2.18.8", pakeitimai = {
         "Direktoriuose prie pasirinkto darbo mygtukas „Užsidėti direktorių“: skiria tau to darbo direktorių ir palieka uždėtą, po to atnaujina /direkt lentelę.",
     } },
@@ -3351,7 +3354,7 @@ local PAKEITIMAI = {
         "Skiltis „Patikros statusas“ pervadinta į „Statusas“.",
     } },
     { versija = "2.11.0", pavadinimas = "Automatiniai atnaujinimai", pakeitimai = {
-        "Įkėlus scriptą tikrinama GitHub (d3xter1z/kazkakazkaana) ir, jei yra naujesnė versija, ji parsisiunčiama ir įdiegiama automatiškai.",
+        "Įkėlus scriptą tikrinama GitHub (twistedwhitebranch/kazkakazkaana) ir, jei yra naujesnė versija, ji parsisiunčiama ir įdiegiama automatiškai.",
         "Parsiųstas failas patikrinamas (ar užsikrauna), senas išsaugomas kaip dpmenu.lua.bak, sugadintas atnaujinimas neįdiegiamas.",
         "Po atnaujinimo chate ir statuse parašoma, iš kurios į kurią versiją atnaujinta.",
         "Nustatymuose: „Automatiniai atnaujinimai“ ir „Tikrinti atnaujinimus dabar“.",
@@ -6384,7 +6387,7 @@ do (function()
     local koduote = require "encoding"
     koduote.default = "CP1257"
     local utf8 = koduote.UTF8
-    local REPO = "https://raw.githubusercontent.com/d3xter1z/kazkakazkaana/main/"
+    local REPO = "https://raw.githubusercontent.com/twistedwhitebranch/kazkakazkaana/main/"
     local APLANKAS = getWorkingDirectory() .. "\\config\\dpkt"
     local PRISEGTA = APLANKAS .. "\\prisegta_versija.txt"
     local ATNAUJINTA = APLANKAS .. "\\atnaujinta.txt"
