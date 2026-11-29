@@ -4,6 +4,9 @@ Autorius: Dex. Naujausia versija viršuje.
 
 Versijos: 1 – dialogų versija, 2 – mimgui. 2.x.x: vidurinis skaičius keičiasi su didesniais pakeitimais, paskutinis – su smulkiais.
 
+## 2.19.2
+- Pardavimai perkelti į Darbų patikrą: prie Prekeivių, šalia „Tikrinti“, mygtukas „Pardavimai“ atidaro pardavimus toje pačioje skiltyje (grįžti – „< Atgal į Darbų patikrą“). Atskiro punkto kairiajame meniu nebėra.
+
 ## 2.19.1
 - Pardavimuose eilučių numeriai nebenaudojami: serverio sąraše nauji pardavimai atsiranda viršuje, tad senesnių numeriai vis didėja ir pagal seną numerį serveryje rasdavai kitą pardavimą. Kopijuojant blogas kainas eilutė be numerio – ieškok pagal laiką.
 - Jei kol verčiami puslapiai kas nors ką nors parduoda, tas pats pardavimas nebeįrašomas du kartus (atpažįstama pagal turinį, ne pagal numerį). Įrašai rikiuojami pagal laiką, naujausi viršuje.

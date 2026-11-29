@@ -1,6 +1,6 @@
 script_name("DPKT meniu")
 script_author("Dex")
-script_version("2.19.1")
+script_version("2.19.2")
 
 require "lib.moonloader"
 local sampev = require "lib.samp.events"
@@ -1264,6 +1264,7 @@ local rinkimas = {
 }
 
 KONST.TOKIOS_KOMANDOS_NERA = ltu("Tokios komandos nėra")
+KONST.PREKEIVIU_DARBAS = 8   -- darbo ID: prie jo Darbų patikroje mygtukas „Pardavimai“
 
 ---------------------------------------------------------------- PREKEIVIŲ PARDAVIMAI (/visipardavimai)
 -- Serverio langas „Paskutiniai pardavimai“ (po 20 eilučių, mygtukas „Toliau“), serveris saugo 7 dienas:
@@ -3324,7 +3325,6 @@ KONST.SKIRTUKAI = {
     { id = "aktyvumas",   pavadinimas = "Aktyvumas" },
     { id = "sutapimas",   pavadinimas = "Paskyrų sutapimas" },
     { id = "serverio",    pavadinimas = "Serverio pranešimai" },
-    { id = "pardavimai",  pavadinimas = "Pardavimai" },
     { grupe = "Event" },
     { id = "ef_mg",       pavadinimas = "Mafijų, gaujų fondas" },
     { id = "ef_t",        pavadinimas = "Teisėsaugos fondas" },
@@ -3508,6 +3508,9 @@ end
 -- Po kiekvieno atnaujinimo čia pridedamas naujas įrašas (ir pakeičiamas script_version).
 -- Versijų istorija (naujausia viršuje). Rodoma skiltyje „Pakeitimai“.
 local PAKEITIMAI = {
+    { versija = "2.19.2", pakeitimai = {
+        "Pardavimai perkelti į Darbų patikrą: prie Prekeivių, šalia „Tikrinti“, mygtukas „Pardavimai“ atidaro pardavimus toje pačioje skiltyje (grįžti – „< Atgal į Darbų patikrą“). Atskiro punkto kairiajame meniu nebėra.",
+    } },
     { versija = "2.19.1", pakeitimai = {
         "Pardavimuose eilučių numeriai nebenaudojami: serverio sąraše nauji pardavimai atsiranda viršuje, tad senesnių numeriai vis didėja ir pagal seną numerį serveryje rasdavai kitą pardavimą. Kopijuojant blogas kainas eilutė be numerio – ieškok pagal laiką.",
         "Jei kol verčiami puslapiai kas nors ką nors parduoda, tas pats pardavimas nebeįrašomas du kartus (atpažįstama pagal turinį, ne pagal numerį). Įrašai rikiuojami pagal laiką, naujausi viršuje.",
@@ -3806,7 +3809,8 @@ KONST.PAGRINDINIO_KOMANDOS = {
 }
 
 KONST.PAGRINDINIO_SKILTYS = {
-    { "Darbų patikra",  "Užsideda tau darbo direktorių, patikrina /dfondas ir /visidarbuotojai, nusiima ir parodo darbo analizę." },
+    { "Darbų patikra",  "Užsideda tau darbo direktorių, patikrina /dfondas ir /visidarbuotojai, nusiima ir parodo darbo analizę. "
+                        .. "Prie Prekeivių - „Pardavimai“: visų prekeivių pardavimai per 7 dienas (/visipardavimai), pažymėtos blogos kainos." },
     { "Pakeisti darbą", "Pakeičia tavo darbą per /noriudarbo." },
     { "Serverio pranešimai", "G kill pranešimų ir /kick'ų istorija iš chato (renkama tik kol esi prisijungęs), su paieška." },
     { "Blist",          "Įtraukia žaidėją į juodąjį sąrašą: tipas, nickas, mėnesiai (1-60), priežastis. Apačioje - sarg.lt juodieji sąrašai su paieška, prisijungę ir sąraše žaidėjai raudonai." },
@@ -3820,7 +3824,6 @@ KONST.PAGRINDINIO_SKILTYS = {
                         .. "kompiuteris), persijungimai tarp paskyrų ir aiški išvada." },
     { "Nustatymai",     "Dev režimas (atsitiktiniai duomenys testavimui), pauzės, chato ir lango nustatymai." },
     { "Užblokavimai",   "Paskutiniai ban (/bans): kas, kas užblokavo, kada, už ką. Užblokuotą galima atblokuoti (/unban)." },
-    { "Pardavimai",     "Visų prekeivių pardavimai per 7 dienas (/visipardavimai), pažymėti tie, kurių kaina neatitinka kainoraščio." },
     { "Event",          "Mafijų, gaujų (/mgfondas), Teisėsaugos (/tfondas) ir Event (/efondas) fondai: išrašai ir pinigų davimas." },
     { "Pakeitimai",     "Visų versijų pakeitimų istorija." },
 }
@@ -3868,6 +3871,17 @@ TURINYS.pagrindinis = function()
 end
 
 TURINYS.darbai = function()
+    -- Prekeivių pardavimai rodomi čia pat, Darbų patikros skiltyje
+    if ui.darbaiPardavimai then
+        if imgui.SmallButton("< Atgal į Darbų patikrą##pd_atgal") then
+            ui.darbaiPardavimai = false
+            pardavimai.matomas = false
+        else
+            imgui.Spacing()
+            TURINYS.pardavimai()
+            return
+        end
+    end
     T("Darbų patikra", nil, true)
     TPilkas("Užsideda tau darbo direktorių, patikrina /dfondas ir /visidarbuotojai, nusiima ir atidaro darbo analizę.")
     imgui.Separator()
@@ -3916,6 +3930,13 @@ TURINYS.darbai = function()
         if imgui.SmallButton("Tikrinti##t" .. darbas.id) then
             local tinka, data = pasirinktaData()
             if tinka then darboAnalize.tikrinti(darbas, data) end
+        end
+        if darbas.id == KONST.PREKEIVIU_DARBAS then
+            imgui.SameLine()
+            if imgui.SmallButton("Pardavimai##pd_" .. darbas.id) then ui.darbaiPardavimai = true end
+            if imgui.IsItemHovered() then
+                imgui.SetTooltip("Visų prekeivių pardavimai per 7 dienas (" .. KOMANDOS.pardavimai .. "), pažymėtos blogos kainos")
+            end
         end
         if nust.dev then
             imgui.SameLine()
@@ -6174,7 +6195,8 @@ imgui.OnFrame(function() return ui.atidarytas[0] end, function()
     if not tostring(ui.skirtukas):find("^ef_") then eventFondai.matomas = false end
     if ui.skirtukas ~= "direktoriai" then ui.direktMatomas = false end
     if ui.skirtukas ~= "uzblokavimai" then uzblokavimai.matomas = false end
-    if ui.skirtukas ~= "pardavimai" then pardavimai.matomas = false end
+    if ui.skirtukas ~= "darbai" then ui.darbaiPardavimai = false end   -- grįžus į Darbų patikrą - vėl darbų sąrašas
+    if not ui.darbaiPardavimai then pardavimai.matomas = false end
 
     -- kairysis meniu
     local apaciosAukstis = imgui.GetTextLineHeightWithSpacing() + 10
