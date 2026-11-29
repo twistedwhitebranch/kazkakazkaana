@@ -1,6 +1,6 @@
 script_name("DPKT meniu")
 script_author("Dex")
-script_version("2.19.0")
+script_version("2.19.1")
 
 require "lib.moonloader"
 local sampev = require "lib.samp.events"
@@ -1411,19 +1411,22 @@ function pardavimai.atpazintiEilute(eilute)
     local vardas, zymes, lygis = pardavimai.pirkejoLygis(pirkejas)
     local r = { nr = tonumber(nr), data = data, pardavejas = pardavejas, preke = apkarpyti(preke),
         suma = sumaIsTeksto(suma), pirkejas = vardas, zymes = zymes, lygis = lygis,
-        xp = tonumber((xp or ""):match("%(%s*(%d+)%s*XP")), eilute = e }
+        xp = tonumber((xp or ""):match("%(%s*(%d+)%s*XP")), eilute = (e:gsub("^%d+%.%s*", "")) }
     local v = pardavimai.ivertinti(r)
     r.tikimasi, r.busena, r.pastaba = v.tikimasi, v.busena, v.pastaba
     return r
 end
 
 -- iš onShowDialog: vienas puslapis; grąžina, kiek naujų įrašų pridėta
+-- (pagal turinį, ne pagal numerį: kol verčiami puslapiai, atsiradus naujam pardavimui visi
+--  numeriai pasislenka per vieną, ir tas pats pardavimas kitame puslapyje būna kitu numeriu)
 function pardavimai.puslapis(r, tekstas)
     local nauju = 0
     for eilute in (tostring(tekstas or "") .. "\n"):gmatch("(.-)\n") do
         local e = pardavimai.atpazintiEilute(eilute)
-        if e and not r.matyti[e.nr] then
-            r.matyti[e.nr] = true
+        local raktas = e and table.concat({ e.data, e.pardavejas, e.preke, e.suma, e.pirkejas, e.zymes, tostring(e.xp) }, "|")
+        if e and not r.matyti[raktas] then
+            r.matyti[raktas] = true
             r.irasai[#r.irasai + 1] = e
             nauju = nauju + 1
         end
@@ -1507,7 +1510,10 @@ function pardavimai.atnaujinti()
             P.klaida = "Neturi prieigos prie " .. KOMANDOS.pardavimai .. "."
         elseif r.puslapiai > 0 then
             -- naujausi viršuje (kaip serverio lange)
-            table.sort(r.irasai, function(a, b) return a.nr < b.nr end)
+            table.sort(r.irasai, function(a, b)
+                if a.data ~= b.data then return a.data > b.data end
+                return a.nr < b.nr
+            end)
             P.duomenys = { irasai = r.irasai, gauta = os.date("%Y-%m-%d %H:%M"), puslapiai = r.puslapiai, laikas = os.time() }
             local blogu = 0
             for _, e in ipairs(r.irasai) do if P.blogas(e) then blogu = blogu + 1 end end
@@ -3502,6 +3508,10 @@ end
 -- Po kiekvieno atnaujinimo čia pridedamas naujas įrašas (ir pakeičiamas script_version).
 -- Versijų istorija (naujausia viršuje). Rodoma skiltyje „Pakeitimai“.
 local PAKEITIMAI = {
+    { versija = "2.19.1", pakeitimai = {
+        "Pardavimuose eilučių numeriai nebenaudojami: serverio sąraše nauji pardavimai atsiranda viršuje, tad senesnių numeriai vis didėja ir pagal seną numerį serveryje rasdavai kitą pardavimą. Kopijuojant blogas kainas eilutė be numerio – ieškok pagal laiką.",
+        "Jei kol verčiami puslapiai kas nors ką nors parduoda, tas pats pardavimas nebeįrašomas du kartus (atpažįstama pagal turinį, ne pagal numerį). Įrašai rikiuojami pagal laiką, naujausi viršuje.",
+    } },
     { versija = "2.19.0", pavadinimas = "Pardavimai", pakeitimai = {
         "Nauja skiltis „Pardavimai“ (Analizės įrankiai): /visipardavimai – visų prekeivių pardavimai per 7 dienas (senesnių serveris nesaugo). Visi puslapiai paimami patys („Toliau“ spaudžiamas automatiškai), serverio langas nerodomas.",
         "Kiekviena kaina palyginama su kainoraščiu: raudonai – per pigiai, nalogui neparduodama prekė ar per mažai kulkų (Fire Extinguisher, Spraycan), geltonai – per brangiai. Lentelėje stulpelis „Turėtų būti“ su skirtumu.",
@@ -5688,6 +5698,12 @@ TURINYS.pardavimai = function()
     end
     table.sort(pardavejai, function(a, b) return pagalPardaveja[a] > pagalPardaveja[b] end)
     TPilkas(string.format("Gauta: %s   Įrašų: %d (%d psl.)", tekst(d.gauta), #d.irasai, d.puslapiai or 0))
+    imgui.SameLine()
+    TPilkas("(?)")
+    if imgui.IsItemHovered() then
+        imgui.SetTooltip("Serverio /visipardavimai sąraše naujausi pardavimai viršuje, tad atsiradus naujam pardavimui\n"
+            .. "visų kitų numeriai padidėja. Todėl pardavimą serverio sąraše ieškok pagal laiką, ne pagal numerį.")
+    end
     imgui.SameLine()
     T(string.format("Blogų kainų: %d", blogu), blogu > 0 and SPALVA_RAUDONA or SPALVA_ZALIA)
     if d.atsitiktiniai then T("Dev režimas: rodomi atsitiktiniai duomenys.", SPALVA_GELTONA) end
