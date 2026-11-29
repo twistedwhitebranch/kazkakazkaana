@@ -1,6 +1,6 @@
 script_name("DPKT meniu")
 script_author("Dex")
-script_version("2.18.10")
+script_version("2.19.0")
 
 require "lib.moonloader"
 local sampev = require "lib.samp.events"
@@ -159,6 +159,7 @@ local KOMANDOS = {
     ispejimai            = "/ispejimai %s",       -- žaidėjo įspėjimų istorija (reikia to darbo direktoriaus)
     banai                = "/bans",               -- "Paskutiniai ban" langas
     atblokuoti           = "/unban %s",           -- užblokuoto žaidėjo nickas
+    pardavimai           = "/visipardavimai",     -- "Paskutiniai pardavimai" langas (prekeivių pardavimai, 7 d.)
 }
 
 -- Paskyrų sutapimas: per kiek minučių prisijungimas prie kitos paskyros laikomas persijungimu.
@@ -1259,9 +1260,264 @@ local rinkimas = {
     ispejimai = nil,    -- { eilutes = {}, paskutine, langas = { stilius, antraste, tekstas } } kol laukiama /ispejimai
     efondas = nil,      -- { id = "mg" | "t" | "e" } kol laukiama /mgfondas, /tfondas ar /efondas lango
     banai = nil,        -- { langas = tekstas } kol laukiama /bans lango
+    pardavimai = nil,   -- { irasai, matyti, puslapiai, paskutinis, baigta } kol renkami /visipardavimai puslapiai
 }
 
 KONST.TOKIOS_KOMANDOS_NERA = ltu("Tokios komandos nėra")
+
+---------------------------------------------------------------- PREKEIVIŲ PARDAVIMAI (/visipardavimai)
+-- Serverio langas „Paskutiniai pardavimai“ (po 20 eilučių, mygtukas „Toliau“), serveris saugo 7 dienas:
+--   "1. [2026-11-29 17:13:01] Pardavejas pardavė Sniper Rifle su 100 kulkų už 40.000€ žaidėjui Pirkejas[P] (237405 XP)"
+-- Pirkėjo nicko gale: [N] - nalogas, [P] - paslaugos, [N][P] - nalogas + paslaugos (nalogo kainos).
+-- Kiekviena kaina palyginama su kainoraščiu. Vielos už 20.000€ (bendradarbiui) ir paketai nežymimi.
+local pardavimai = {
+    duomenys = nil,      -- { irasai = {...}, gauta, puslapiai, atsitiktiniai }
+    kraunama = false, klaida = nil, matomas = false,
+    paieska = new.char[32](), tikBlogi = new.bool(false), rodytiKainorasti = false,
+    PUSLAPIU_RIBA = 300, PAUZE_MS = 250,
+
+    -- kainos: { iprasta, paslaugu, nalogo } (nil = nalogui neparduodama)
+    VIELA = { 300000, 150000, 500000 }, VIELA_BENDRADARBIUI = 20000,
+    NARKOTIKAI = {
+        zole     = { pav = "Žolė",     vnt = "g",  kainos = { 400, 200, 800 } },
+        heroinas = { pav = "Heroinas", vnt = "mg", kainos = { 500, 250, 1000 } },
+        kokainas = { pav = "Kokainas", vnt = "mg", kainos = { 300, 150, 600 } },
+    },
+    -- ginklai: kulka = kaina už kulką; kitaip - už vienetą; pakuote = { kiek kulkų, kaina } (mažiausiai tiek)
+    -- paslaugų kainos ginklams tokios pat kaip įprastos
+    GINKLAI = {
+        baseballbat   = { pav = "Beisbolo lazda", kainos = { 20000, 20000, 40000 } },
+        golfclub      = { pav = "Golfo lazda",    kainos = { 20000, 20000, 40000 } },
+        katana        = { pav = "Katana",         kainos = { 30000, 30000, 60000 } },
+        colt45        = { pav = "Colt",           kulka = true, kainos = { 100, 100, 200 } },
+        silenced9mm   = { pav = "Silenced Pistol", kulka = true, kainos = { 200, 200, 400 } },
+        deserteagle   = { pav = "Desert Eagle",   kulka = true, kainos = { 300, 300, 600 } },
+        shotgun       = { pav = "Shotgun",        kulka = true, kainos = { 300, 300, 600 } },
+        ak47          = { pav = "AK-47",          kulka = true, kainos = { 300, 300, 600 } },
+        sniperrifle   = { pav = "Sniper Rifle",   kulka = true, kainos = { 400, 400, 800 } },
+        tec9          = { pav = "Tec-9",          kulka = true, kainos = { 400, 400, 800 } },
+        brassknuckles = { pav = "Brass Knuckles", kainos = { 60000, 60000 } },
+        shovel        = { pav = "Shovel",         kainos = { 60000, 60000 } },
+        cane          = { pav = "Cane",           kainos = { 60000, 60000 } },
+        purpledildo   = { pav = "Purple Dildo",   kainos = { 60000, 60000 } },
+        dildo         = { pav = "Dildo",          kainos = { 60000, 60000 } },
+        vibrator      = { pav = "Vibrator",       kainos = { 60000, 60000 } },
+        nitestick     = { pav = "Nite Stick",     kainos = { 60000, 60000 } },
+        poolcue       = { pav = "Pool Cue",       kainos = { 60000, 60000 } },
+        flowers       = { pav = "Flowers",        kainos = { 10000, 10000, 20000 } },
+        fireextinguisher = { pav = "Fire Extinguisher", pakuote = 1000, kainos = { 400000, 400000 } },
+        spraycan      = { pav = "Spraycan",       pakuote = 500, kainos = { 300000, 300000 } },
+    },
+    -- kiti to paties ginklo pavadinimai (be tarpų, mažosiomis)
+    SINONIMAI = {
+        baseball = "baseballbat", bat = "baseballbat", beisbololazda = "baseballbat",
+        golf = "golfclub", golfolazda = "golfclub",
+        colt = "colt45", pistol = "colt45", ["9mm"] = "colt45",
+        silencedpistol = "silenced9mm", silenced = "silenced9mm",
+        deagle = "deserteagle", ak = "ak47", tec = "tec9", sniper = "sniperrifle",
+        brassknuckle = "brassknuckles", knuckles = "brassknuckles",
+        nightstick = "nitestick", poolcues = "poolcue", flower = "flowers",
+        extinguisher = "fireextinguisher", spray = "spraycan",
+    },
+    LYGIAI = { "įprasta", "paslaugų", "nalogo" },
+}
+
+-- "Vardas_Pavarde[N][P]" -> "Vardas_Pavarde", "[N][P]", lygis (1 įprasta, 2 paslaugos, 3 nalogas)
+function pardavimai.pirkejoLygis(nickas)
+    -- žymės nuimamos nuo galo po vieną (Lua šablonai neleidžia kartoti grupės)
+    local vardas, zymes = tostring(nickas or ""), ""
+    while true do
+        local pries, zyme = vardas:match("^(.-)(%[[NnPp]%])$")
+        if not pries then break end
+        vardas, zymes = pries, zyme:upper() .. zymes
+    end
+    if zymes:find("[N]", 1, true) then return vardas, zymes, 3 end
+    if zymes:find("[P]", 1, true) then return vardas, zymes, 2 end
+    return vardas, zymes, 1
+end
+
+-- prekė -> kokia turėtų būti kaina. Grąžina { tikimasi, busena, pastaba }:
+--   busena: "gerai" | "pigiau" | "brangiau" | "neparduodama" | "per_mazai" | "praleista" | "nezinoma"
+function pardavimai.ivertinti(e)
+    local P = pardavimai
+    local preke, mazos = e.preke, e.preke:lower()
+    local L = e.lygis
+    local function palyginti(tikimasi, pastaba)
+        if e.suma == tikimasi then return { tikimasi = tikimasi, busena = "gerai", pastaba = pastaba } end
+        return { tikimasi = tikimasi, busena = e.suma < tikimasi and "pigiau" or "brangiau", pastaba = pastaba }
+    end
+    local lygioTekstas = P.LYGIAI[L] .. " kaina"
+
+    -- paketai nežymimi
+    if mazos:find("^paket") then return { busena = "praleista", pastaba = "paketas" } end
+
+    -- viela
+    if mazos:find("^viel") then
+        if e.suma == P.VIELA_BENDRADARBIUI then return { busena = "praleista", pastaba = "viela bendradarbiui" } end
+        return palyginti(P.VIELA[L], lygioTekstas)
+    end
+
+    -- narkotikai: kiekis - pirmas skaičius prekės pavadinime
+    for raktas, n in pairs(P.NARKOTIKAI) do
+        local rasta
+        if raktas == "zole" then          -- žolė, Žolės, zole (lower() lietuviškų raidžių nekeičia)
+            rasta = mazos:find("žol", 1, true) or preke:find("Žol", 1, true) or mazos:find("^zol") or mazos:find("%szol")
+        else
+            rasta = mazos:find(raktas:sub(1, 5), 1, true)                    -- "heroi", "kokai"
+        end
+        if rasta then
+            local kiekis = tonumber(((preke:match("(%d+[%.,]?%d*)") or ""):gsub(",", ".")))
+            if not kiekis then return { busena = "nezinoma", pastaba = n.pav .. ": neatpažintas kiekis" } end
+            return palyginti(math.floor(kiekis * n.kainos[L] + 0.5),
+                string.format("%s: %s %s × %s € (%s)", n.pav, tostring(kiekis), n.vnt, formatuotiSuma(n.kainos[L]), lygioTekstas))
+        end
+    end
+
+    -- ginklai: "Sniper Rifle su 100 kulkų", "Katana su 1 kulkų"
+    local pavadinimas, kulkos = preke:match("^(.-)%s+su%s+(%d+)%s+kulk")
+    pavadinimas, kulkos = pavadinimas or preke, tonumber(kulkos)
+    local raktas = pavadinimas:lower():gsub("[^%w]", "")
+    raktas = P.SINONIMAI[raktas] or raktas
+    local g = P.GINKLAI[raktas]
+    if not g then return { busena = "nezinoma", pastaba = "nėra kainoraštyje" } end
+    local kaina = g.kainos[L]
+    if not kaina then return { busena = "neparduodama", pastaba = g.pav .. " nalogui neparduodama" } end
+    if g.kulka then
+        if not kulkos then return { busena = "nezinoma", pastaba = g.pav .. ": nežinomas kulkų kiekis" } end
+        return palyginti(kulkos * kaina, string.format("%s: %d kulkų × %s € (%s)", g.pav, kulkos, formatuotiSuma(kaina), lygioTekstas))
+    end
+    if g.pakuote then
+        kulkos = kulkos or 0
+        if kulkos < g.pakuote then
+            return { busena = "per_mazai", pastaba = string.format("%s: mažiausiai %d kulkų (parduota %d)", g.pav, g.pakuote, kulkos) }
+        end
+        return palyginti(math.floor(kulkos / g.pakuote * kaina + 0.5),
+            string.format("%s: %s € / %d kulkų (%s)", g.pav, formatuotiSuma(kaina), g.pakuote, lygioTekstas))
+    end
+    return palyginti(kaina, g.pav .. " (" .. lygioTekstas .. ")")
+end
+
+function pardavimai.blogas(e)
+    return e.busena == "pigiau" or e.busena == "brangiau" or e.busena == "neparduodama" or e.busena == "per_mazai"
+end
+
+-- viena lango eilutė (cp1257) -> įrašas arba nil
+function pardavimai.atpazintiEilute(eilute)
+    local pavyko, u = pcall(u8, nuimtiSpalvas(eilute))
+    local e = apkarpyti(pavyko and u or nuimtiSpalvas(eilute))
+    local nr, data, pardavejas, preke, suma, pirkejas, xp =
+        e:match("^(%d+)%.%s*%[(%d%d%d%d%-%d%d%-%d%d%s+%d%d:%d%d:%d%d)%]%s*(%S+)%s+pardavė%s+(.-)%s+už%s+([%d%.,]+)%S*%s+žaidėjui%s+(%S+)%s*(.*)$")
+    if not nr then return nil end
+    local vardas, zymes, lygis = pardavimai.pirkejoLygis(pirkejas)
+    local r = { nr = tonumber(nr), data = data, pardavejas = pardavejas, preke = apkarpyti(preke),
+        suma = sumaIsTeksto(suma), pirkejas = vardas, zymes = zymes, lygis = lygis,
+        xp = tonumber((xp or ""):match("%(%s*(%d+)%s*XP")), eilute = e }
+    local v = pardavimai.ivertinti(r)
+    r.tikimasi, r.busena, r.pastaba = v.tikimasi, v.busena, v.pastaba
+    return r
+end
+
+-- iš onShowDialog: vienas puslapis; grąžina, kiek naujų įrašų pridėta
+function pardavimai.puslapis(r, tekstas)
+    local nauju = 0
+    for eilute in (tostring(tekstas or "") .. "\n"):gmatch("(.-)\n") do
+        local e = pardavimai.atpazintiEilute(eilute)
+        if e and not r.matyti[e.nr] then
+            r.matyti[e.nr] = true
+            r.irasai[#r.irasai + 1] = e
+            nauju = nauju + 1
+        end
+    end
+    return nauju
+end
+
+-- onShowDialog dalis: perima „Paskutiniai pardavimai“ langą, kol renkama
+function pardavimai.langas(id, antraste, mygtukas1, mygtukas2, tekstas)
+    local r = rinkimas.pardavimai
+    if not r or not tostring(antraste):lower():find("pardavim", 1, true) then return nil end
+    local nauju = pardavimai.puslapis(r, tekstas)
+    r.puslapiai, r.paskutinis = r.puslapiai + 1, localClock()
+    -- kuris mygtukas „Toliau“: 1 mygtukas = 1, 2 mygtukas = 0
+    local toliau
+    if tostring(mygtukas1):find("Toliau", 1, true) then toliau = 1
+    elseif tostring(mygtukas2):find("Toliau", 1, true) then toliau = 0 end
+    if toliau and nauju > 0 and r.puslapiai < pardavimai.PUSLAPIU_RIBA and not r.stabdyti then
+        lua_thread.create(function()
+            wait(pardavimai.PAUZE_MS)
+            r.paskutinis = localClock()
+            sampSendDialogResponse(id, toliau, 0, "")
+        end)
+    else
+        local uzdaryti = toliau == 1 and 0 or (toliau == 0 and 1 or 0)
+        lua_thread.create(function() wait(0) sampSendDialogResponse(id, uzdaryti, 0, "") end)
+        r.baigta = true
+    end
+    return false
+end
+
+-- Dev režimui
+function pardavimai.atsitiktiniai()
+    local PREKES = {
+        { "vielą", 20000 }, { "vielą", 300000 }, { "vielą", 150000 }, { "vielą", 500000 }, { "vielą", 200000 },
+        { "paketą Shadow Arsenal", 45000 }, { "paketą Reporteriai", 225000 },
+        { "Desert Eagle su 100 kulkų", 30000 }, { "Desert Eagle su 100 kulkų", 60000 }, { "AK47 su 200 kulkų", 60000 },
+        { "Sniper Rifle su 100 kulkų", 40000 }, { "Shotgun su 100 kulkų", 25000 }, { "Katana su 1 kulkų", 30000 },
+        { "Katana su 1 kulkų", 60000 }, { "Brass Knuckles su 1 kulkų", 60000 }, { "Flowers su 1 kulkų", 10000 },
+        { "Fire Extinguisher su 500 kulkų", 200000 }, { "Spraycan su 500 kulkų", 300000 },
+        { "Žolė 50 g", 20000 }, { "Kokainas 100 mg", 30000 },
+    }
+    local ZYMES = { "", "", "", "[P]", "[N]", "[N][P]" }
+    local r = { irasai = {}, gauta = os.date("%Y-%m-%d %H:%M"), puslapiai = 0, atsitiktiniai = true }
+    local laikas = os.time()
+    local pardavejai = {}
+    for i = 1, 5 do pardavejai[i] = VARDAI[math.random(#VARDAI)] .. "_" .. PAVARDES[math.random(#PAVARDES)] end
+    for nr = 1, math.random(40, 90) do
+        laikas = laikas - math.random(60, 10000)
+        local p = PREKES[math.random(#PREKES)]
+        local eilute = string.format("%d. [%s] %s pardavė %s už %s€ žaidėjui %s%s (%d XP)", nr,
+            os.date("%Y-%m-%d %H:%M:%S", laikas), pardavejai[math.random(#pardavejai)], p[1], formatuotiSuma(p[2]),
+            VARDAI[math.random(#VARDAI)] .. "_" .. PAVARDES[math.random(#PAVARDES)], ZYMES[math.random(#ZYMES)],
+            math.random(10000, 6000000))
+        local e = pardavimai.atpazintiEilute(saugusLtu(eilute))
+        if e then r.irasai[#r.irasai + 1] = e end
+    end
+    r.puslapiai = math.ceil(#r.irasai / 20)
+    return r
+end
+
+function pardavimai.atnaujinti()
+    local P = pardavimai
+    if uzimtas or rinkimas.banai or rinkimas.efondas or rinkimas.pardavimai then
+        klaida("Palauk, kol baigsis ankstesnis veiksmas.") return
+    end
+    P.kraunama, P.klaida = true, nil
+    prieiga.klaida = nil
+    local r = { irasai = {}, matyti = {}, puslapiai = 0, paskutinis = localClock() }
+    rinkimas.pardavimai = r
+    siusti(KOMANDOS.pardavimai)
+    lua_thread.create(function()
+        -- laukiam, kol ateis visi puslapiai (po kiekvieno puslapio laikas skaičiuojamas iš naujo)
+        while rinkimas.pardavimai == r and not r.baigta and not prieiga.klaida
+                and localClock() - r.paskutinis < LAUKTI_ILGIAUSIAI + 2 do
+            wait(100)
+        end
+        if rinkimas.pardavimai == r then rinkimas.pardavimai = nil end
+        P.kraunama = false
+        if prieiga.klaida then
+            P.klaida = "Neturi prieigos prie " .. KOMANDOS.pardavimai .. "."
+        elseif r.puslapiai > 0 then
+            -- naujausi viršuje (kaip serverio lange)
+            table.sort(r.irasai, function(a, b) return a.nr < b.nr end)
+            P.duomenys = { irasai = r.irasai, gauta = os.date("%Y-%m-%d %H:%M"), puslapiai = r.puslapiai, laikas = os.time() }
+            local blogu = 0
+            for _, e in ipairs(r.irasai) do if P.blogas(e) then blogu = blogu + 1 end end
+            pranesimas(string.format("Pardavimai: %d įrašų (%d psl.), blogų kainų: %d.", #r.irasai, r.puslapiai, blogu))
+        else
+            P.klaida = "Negautas atsakymas į " .. KOMANDOS.pardavimai .. "."
+            klaida(P.klaida)
+        end
+    end)
+end
 
 ---------------------------------------------------------------- SERVERIO PRANEŠIMAI (G kill, /kick)
 -- Renkami iš chato, kol žaidėjas prisijungęs; istorija saugoma faile.
@@ -1450,6 +1706,12 @@ function sampev.onShowDialog(id, stilius, antraste, mygtukas1, mygtukas2, teksta
     local function isScripto(komanda)
         return prieiga.komanda ~= nil and prieiga.komanda:find(komanda, 1, true) == 1
             and localClock() - prieiga.laikas < LAUKTI_ILGIAUSIAI + 1
+    end
+
+    -- /visipardavimai: puslapius renkam ir verčiam patys, serverio lango nerodom
+    if rinkimas.pardavimai then
+        local r = pardavimai.langas(id, antraste, mygtukas1, mygtukas2, tekstas)
+        if r ~= nil then return r end
     end
 
     -- /bans langas "Paskutiniai ban": Žaidėjas | Admin | Data | Priežastis
@@ -3056,6 +3318,7 @@ KONST.SKIRTUKAI = {
     { id = "aktyvumas",   pavadinimas = "Aktyvumas" },
     { id = "sutapimas",   pavadinimas = "Paskyrų sutapimas" },
     { id = "serverio",    pavadinimas = "Serverio pranešimai" },
+    { id = "pardavimai",  pavadinimas = "Pardavimai" },
     { grupe = "Event" },
     { id = "ef_mg",       pavadinimas = "Mafijų, gaujų fondas" },
     { id = "ef_t",        pavadinimas = "Teisėsaugos fondas" },
@@ -3072,6 +3335,7 @@ atidarytiMeniu = function(skirtukas)
         eventFondai.matomas = false   -- Event skiltyje fondas vėl atnaujinamas
         ui.direktMatomas = false      -- Direktorių skiltyje /direkt vėl išsiunčiamas
         uzblokavimai.matomas = false  -- Užblokavimų skiltyje /bans vėl išsiunčiamas
+        pardavimai.matomas = false    -- Pardavimų skiltyje patikrinama, ar duomenys nepaseno
     end
     if skirtukas then
         ui.skirtukas = skirtukas
@@ -3238,6 +3502,12 @@ end
 -- Po kiekvieno atnaujinimo čia pridedamas naujas įrašas (ir pakeičiamas script_version).
 -- Versijų istorija (naujausia viršuje). Rodoma skiltyje „Pakeitimai“.
 local PAKEITIMAI = {
+    { versija = "2.19.0", pavadinimas = "Pardavimai", pakeitimai = {
+        "Nauja skiltis „Pardavimai“ (Analizės įrankiai): /visipardavimai – visų prekeivių pardavimai per 7 dienas (senesnių serveris nesaugo). Visi puslapiai paimami patys („Toliau“ spaudžiamas automatiškai), serverio langas nerodomas.",
+        "Kiekviena kaina palyginama su kainoraščiu: raudonai – per pigiai, nalogui neparduodama prekė ar per mažai kulkų (Fire Extinguisher, Spraycan), geltonai – per brangiai. Lentelėje stulpelis „Turėtų būti“ su skirtumu.",
+        "Pirkėjo nicko gale [N] ir [N][P] – tikrinama nalogo kainomis, [P] – paslaugų kainomis, be žymės – įprastomis. Vielos už 20.000€ (bendradarbiui) ir paketai nežymimi.",
+        "Viršuje – kiek blogų kainų ir kurie pardavėjai (su kiekiu), mygtukas „Kopijuoti blogas kainas“, paieška pagal nicką, „Tik blogos kainos“, kainoraščio peržiūra. Paspaudus nicką – nukopijuojamas.",
+    } },
     { versija = "2.18.10", pakeitimai = {
         "F4 dabar visai nieko nedaro: SA-MP F4 apdorojimas išjungiamas pačiame samp.dll, tad nebėra nei „Returning to class selection after next death“ spamo, nei „F4 atšauktas“ žinutės.",
         "Išjungus nustatymą „F4 nieko nedaro“, SA-MP F4 grąžinamas kaip buvo. Kitoms SA-MP versijoms F4 vieta ieškoma automatiškai; Nustatymuose rodoma, ar pavyko.",
@@ -3540,6 +3810,7 @@ KONST.PAGRINDINIO_SKILTYS = {
                         .. "kompiuteris), persijungimai tarp paskyrų ir aiški išvada." },
     { "Nustatymai",     "Dev režimas (atsitiktiniai duomenys testavimui), pauzės, chato ir lango nustatymai." },
     { "Užblokavimai",   "Paskutiniai ban (/bans): kas, kas užblokavo, kada, už ką. Užblokuotą galima atblokuoti (/unban)." },
+    { "Pardavimai",     "Visų prekeivių pardavimai per 7 dienas (/visipardavimai), pažymėti tie, kurių kaina neatitinka kainoraščio." },
     { "Event",          "Mafijų, gaujų (/mgfondas), Teisėsaugos (/tfondas) ir Event (/efondas) fondai: išrašai ir pinigų davimas." },
     { "Pakeitimai",     "Visų versijų pakeitimų istorija." },
 }
@@ -5355,6 +5626,193 @@ TURINYS.uzblokavimai = function()
     imgui.EndChild()
 end
 
+-- skiltis "Pardavimai" (/visipardavimai)
+TURINYS.pardavimai = function()
+    local P = pardavimai
+    local d = P.duomenys
+    -- atidarius: jei duomenų nėra arba jie senesni nei 5 min - atnaujinam
+    if not P.matomas then
+        P.matomas = true
+        if not P.kraunama and (not d or (not d.atsitiktiniai and os.time() - (d.laikas or 0) > 300)) then P.atnaujinti() end
+    end
+    T("Prekeivių pardavimai", nil, true)
+    TPilkas(KOMANDOS.pardavimai .. " - visų prekeivių pardavimai per 7 dienas (senesnių serveris nesaugo). Raudonai - kaina "
+        .. "neatitinka kainoraščio. Vielos už 20.000€ (bendradarbiui) ir paketai nežymimi. Pirkėjo [N] ir [N][P] - nalogo kainos, "
+        .. "[P] - paslaugų kainos. Paspaudus nicką - nukopijuojamas.")
+    imgui.Separator()
+    if P.kraunama then
+        local r = rinkimas.pardavimai
+        if imgui.SmallButton("Stabdyti##pd_stop") and r then r.stabdyti = true end
+    elseif imgui.SmallButton("Atnaujinti##pd_atn") then
+        P.atnaujinti()
+    end
+    if nust.dev then
+        imgui.SameLine()
+        if imgui.SmallButton("Sugeneruoti (Dev)##pd_dev") then P.duomenys = P.atsitiktiniai() d = P.duomenys end
+    end
+    imgui.SameLine()
+    imgui.PushItemWidth(170)
+    imgui.InputText("Ieškoti nicko##pd_paieska", P.paieska, ffi.sizeof(P.paieska))
+    imgui.PopItemWidth()
+    imgui.SameLine()
+    imgui.Checkbox("Tik blogos kainos##pd_blogi", P.tikBlogi)
+    imgui.SameLine()
+    if imgui.SmallButton((P.rodytiKainorasti and "Slėpti kainoraštį" or "Kainoraštis") .. "##pd_kain") then
+        P.rodytiKainorasti = not P.rodytiKainorasti
+    end
+    if P.kraunama then
+        local r = rinkimas.pardavimai
+        TPilkas(string.format("Gaunama iš serverio... %d psl., %d įrašų", r and r.puslapiai or 0, r and #r.irasai or 0))
+    end
+    if P.klaida then T(P.klaida, SPALVA_RAUDONA) end
+
+    if P.rodytiKainorasti then P.kainorastis() end
+    imgui.Separator()
+
+    if not d then
+        if not P.kraunama then TPilkas("Duomenų dar nėra. Spausk \"Atnaujinti\".") end
+        return
+    end
+
+    -- suvestinė: kiek blogų, kurie pardavėjai
+    local blogu, pagalPardaveja, pardavejai = 0, {}, {}
+    for _, e in ipairs(d.irasai) do
+        if P.blogas(e) then
+            blogu = blogu + 1
+            if not pagalPardaveja[e.pardavejas] then
+                pagalPardaveja[e.pardavejas] = 0
+                pardavejai[#pardavejai + 1] = e.pardavejas
+            end
+            pagalPardaveja[e.pardavejas] = pagalPardaveja[e.pardavejas] + 1
+        end
+    end
+    table.sort(pardavejai, function(a, b) return pagalPardaveja[a] > pagalPardaveja[b] end)
+    TPilkas(string.format("Gauta: %s   Įrašų: %d (%d psl.)", tekst(d.gauta), #d.irasai, d.puslapiai or 0))
+    imgui.SameLine()
+    T(string.format("Blogų kainų: %d", blogu), blogu > 0 and SPALVA_RAUDONA or SPALVA_ZALIA)
+    if d.atsitiktiniai then T("Dev režimas: rodomi atsitiktiniai duomenys.", SPALVA_GELTONA) end
+    if #pardavejai > 0 then
+        local dalys = {}
+        for _, n in ipairs(pardavejai) do dalys[#dalys + 1] = string.format("%s (%d)", n, pagalPardaveja[n]) end
+        TPilkas("Pardavėjai su blogomis kainomis:")
+        imgui.SameLine()
+        imgui.PushTextWrapPos(0)
+        T(table.concat(dalys, ", "), SPALVA_RAUDONA)
+        imgui.PopTextWrapPos()
+        if imgui.SmallButton("Kopijuoti blogas kainas##pd_kop") then
+            local eil = {}
+            for _, e in ipairs(d.irasai) do
+                if P.blogas(e) then eil[#eil + 1] = e.eilute .. " | " .. P.busenosTekstas(e) end
+            end
+            kopijavimas.kopijuoti(table.concat(eil, "\n"), "pd_kop")
+        end
+        kopijavimas.uzuomina("pd_kop")
+    end
+
+    local paieska = skaityti(P.paieska):lower()
+    local function rodyti(e)
+        if P.tikBlogi[0] and not P.blogas(e) then return false end
+        return paieska == "" or e.pardavejas:lower():find(paieska, 1, true) or e.pirkejas:lower():find(paieska, 1, true)
+    end
+    -- nickas paspaudžiamas (kopijuoja)
+    local function nickas(vardas, raktas, priedas)
+        local dydis = imgui.CalcTextSize(vardas)
+        if imgui.Selectable(vardas .. "##" .. raktas, false, 0, imgui.ImVec2(dydis.x, 0)) then
+            kopijavimas.kopijuoti(vardas, raktas)
+        end
+        kopijavimas.uzuomina(raktas)
+        if priedas and priedas ~= "" then imgui.SameLine(0, 2) T(priedas, SPALVA_GELTONA) end
+    end
+
+    imgui.BeginChild("##pd_lentele", imgui.ImVec2(0, 0), false)
+    lentelesStulpeliai(6, "##pd_st", true)
+    imgui.SetColumnWidth(0, imgui.CalcTextSize("2026-11-29 17:13:01").x + 20)
+    imgui.SetColumnWidth(1, imgui.CalcTextSize("Vardas_Pavardenis_XX").x + 20)
+    imgui.SetColumnWidth(2, imgui.CalcTextSize("Sniper Rifle su 100 kulkų").x + 20)
+    imgui.SetColumnWidth(3, imgui.CalcTextSize("300.000.000 €").x + 20)
+    imgui.SetColumnWidth(4, imgui.CalcTextSize("Vardas_Pavardenis[N][P]").x + 24)
+    TPilkas("Data") imgui.NextColumn()
+    TPilkas("Pardavėjas") imgui.NextColumn()
+    TPilkas("Prekė") imgui.NextColumn()
+    TPilkas("Kaina") imgui.NextColumn()
+    TPilkas("Pirkėjas") imgui.NextColumn()
+    TPilkas("Turėtų būti") imgui.NextColumn()
+    imgui.Separator()
+    local rodoma = 0
+    for i, e in ipairs(d.irasai) do
+        if rodyti(e) then
+            rodoma = rodoma + 1
+            local blogas = P.blogas(e)
+            local spalva = (e.busena == "brangiau") and SPALVA_GELTONA or (blogas and SPALVA_RAUDONA or nil)
+            TPilkas(e.data) imgui.NextColumn()
+            nickas(e.pardavejas, "pd_p" .. i) imgui.NextColumn()
+            T(e.preke) imgui.NextColumn()
+            T(formatuotiSuma(e.suma) .. " €", spalva) imgui.NextColumn()
+            nickas(e.pirkejas, "pd_k" .. i, e.zymes) imgui.NextColumn()
+            if e.busena == "gerai" then
+                T("gerai", SPALVA_ZALIA)
+            elseif e.busena == "praleista" or e.busena == "nezinoma" then
+                TPilkas(e.pastaba or "-")
+            else
+                T(P.busenosTekstas(e), spalva)
+            end
+            if e.pastaba and imgui.IsItemHovered() then imgui.SetTooltip((e.pastaba:gsub("%%", "%%%%"))) end
+            imgui.NextColumn()
+        end
+    end
+    stulpeliuPabaiga()
+    if rodoma == 0 then TPilkas("Nieko nerasta.") end
+    imgui.EndChild()
+end
+
+-- trumpas paaiškinimas lentelėje ir kopijuojant
+function pardavimai.busenosTekstas(e)
+    if e.busena == "pigiau" or e.busena == "brangiau" then
+        return string.format("%s € (%s %s €)", formatuotiSuma(e.tikimasi), e.busena == "pigiau" and "pigiau" or "brangiau",
+            formatuotiSuma(math.abs(e.tikimasi - e.suma)))
+    end
+    return e.pastaba or e.busena
+end
+
+-- kainoraštis (iš tų pačių lentelių, pagal kurias tikrinama)
+function pardavimai.kainorastis()
+    local P = pardavimai
+    local function kaina(k, g)
+        if not k then return "neparduodama" end
+        if g and g.kulka then return formatuotiSuma(k) .. " €/kulka" end
+        if g and g.pakuote then return formatuotiSuma(k) .. " €/" .. g.pakuote .. " kulkų" end
+        return formatuotiSuma(k) .. " €"
+    end
+    imgui.BeginChild("##pd_kainorastis", imgui.ImVec2(0, 220), true)
+    lentelesStulpeliai(4, "##pd_kain_st", true)
+    TPilkas("Prekė") imgui.NextColumn()
+    TPilkas("Įprasta") imgui.NextColumn()
+    TPilkas("Paslaugos [P]") imgui.NextColumn()
+    TPilkas("Nalogas [N], [N][P]") imgui.NextColumn()
+    imgui.Separator()
+    local narkotikai = { "zole", "heroinas", "kokainas" }
+    for _, raktas in ipairs(narkotikai) do
+        local n = P.NARKOTIKAI[raktas]
+        T(n.pav) imgui.NextColumn()
+        for l = 1, 3 do T(formatuotiSuma(n.kainos[l]) .. " €/" .. n.vnt) imgui.NextColumn() end
+    end
+    local ginklai = {}
+    for raktas, g in pairs(P.GINKLAI) do ginklai[#ginklai + 1] = { raktas, g } end
+    table.sort(ginklai, function(a, b) return a[2].pav < b[2].pav end)
+    for _, x in ipairs(ginklai) do
+        local g = x[2]
+        T(g.pav) imgui.NextColumn()
+        for l = 1, 3 do T(kaina(g.kainos[l], g), not g.kainos[l] and SPALVA_RAUDONA or nil) imgui.NextColumn() end
+    end
+    T("Viela") imgui.NextColumn()
+    for l = 1, 3 do T(formatuotiSuma(P.VIELA[l]) .. " €") imgui.NextColumn() end
+    T("Viela bendradarbiui") imgui.NextColumn()
+    TPilkas(formatuotiSuma(P.VIELA_BENDRADARBIUI) .. " € (nežymima)") imgui.NextColumn()
+    imgui.NextColumn() imgui.NextColumn()
+    stulpeliuPabaiga()
+    imgui.EndChild()
+end
+
 -- Užblokavimai: nicko meniu (piešiamas pagrindinio lango lygyje)
 function uzblokavimai.langai()
     local U = uzblokavimai
@@ -5700,6 +6158,7 @@ imgui.OnFrame(function() return ui.atidarytas[0] end, function()
     if not tostring(ui.skirtukas):find("^ef_") then eventFondai.matomas = false end
     if ui.skirtukas ~= "direktoriai" then ui.direktMatomas = false end
     if ui.skirtukas ~= "uzblokavimai" then uzblokavimai.matomas = false end
+    if ui.skirtukas ~= "pardavimai" then pardavimai.matomas = false end
 
     -- kairysis meniu
     local apaciosAukstis = imgui.GetTextLineHeightWithSpacing() + 10

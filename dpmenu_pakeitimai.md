@@ -4,6 +4,12 @@ Autorius: Dex. Naujausia versija viršuje.
 
 Versijos: 1 – dialogų versija, 2 – mimgui. 2.x.x: vidurinis skaičius keičiasi su didesniais pakeitimais, paskutinis – su smulkiais.
 
+## 2.19.0 – Pardavimai
+- Nauja skiltis „Pardavimai“ (Analizės įrankiai): /visipardavimai – visų prekeivių pardavimai per 7 dienas (senesnių serveris nesaugo). Visi puslapiai paimami patys („Toliau“ spaudžiamas automatiškai), serverio langas nerodomas.
+- Kiekviena kaina palyginama su kainoraščiu: raudonai – per pigiai, nalogui neparduodama prekė ar per mažai kulkų (Fire Extinguisher, Spraycan), geltonai – per brangiai. Lentelėje stulpelis „Turėtų būti“ su skirtumu.
+- Pirkėjo nicko gale [N] ir [N][P] – tikrinama nalogo kainomis, [P] – paslaugų kainomis, be žymės – įprastomis. Vielos už 20.000€ (bendradarbiui) ir paketai nežymimi.
+- Viršuje – kiek blogų kainų ir kurie pardavėjai (su kiekiu), mygtukas „Kopijuoti blogas kainas“, paieška pagal nicką, „Tik blogos kainos“, kainoraščio peržiūra. Paspaudus nicką – nukopijuojamas.
+
 ## 2.18.10
 - F4 dabar visai nieko nedaro: SA-MP F4 apdorojimas išjungiamas pačiame samp.dll, tad nebėra nei „Returning to class selection after next death“ spamo, nei „F4 atšauktas“ žinutės.
 - Išjungus nustatymą „F4 nieko nedaro“, SA-MP F4 grąžinamas kaip buvo. Kitoms SA-MP versijoms F4 vieta ieškoma automatiškai; Nustatymuose rodoma, ar pavyko.
