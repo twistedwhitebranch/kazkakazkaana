@@ -1,6 +1,11 @@
 {
  "versijos": [
   {
+   "versija": "2.19.3",
+   "failas": "versijos/dpmenu2193.lua",
+   "pastaba": ""
+  },
+  {
    "versija": "2.19.2",
    "failas": "versijos/dpmenu2192.lua",
    "pastaba": ""

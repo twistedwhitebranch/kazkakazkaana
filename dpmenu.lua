@@ -1,6 +1,6 @@
 script_name("DPKT meniu")
 script_author("Dex")
-script_version("2.19.2")
+script_version("2.19.3")
 
 require "lib.moonloader"
 local sampev = require "lib.samp.events"
@@ -3508,6 +3508,9 @@ end
 -- Po kiekvieno atnaujinimo čia pridedamas naujas įrašas (ir pakeičiamas script_version).
 -- Versijų istorija (naujausia viršuje). Rodoma skiltyje „Pakeitimai“.
 local PAKEITIMAI = {
+    { versija = "2.19.3", pakeitimai = {
+        "Pardavimuose po aprašymu raudonai: „NEPAMIRŠK DAR KARTĄ PATIKRINTI PARDAVIMŲ PER PAČIO SERVERIO /VISIPARDAVIMAI“. Aprašymas nebe nukerpamas – keliamas į kitą eilutę.",
+    } },
     { versija = "2.19.2", pakeitimai = {
         "Pardavimai perkelti į Darbų patikrą: prie Prekeivių, šalia „Tikrinti“, mygtukas „Pardavimai“ atidaro pardavimus toje pačioje skiltyje (grįžti – „< Atgal į Darbų patikrą“). Atskiro punkto kairiajame meniu nebėra.",
     } },
@@ -5667,9 +5670,12 @@ TURINYS.pardavimai = function()
         if not P.kraunama and (not d or (not d.atsitiktiniai and os.time() - (d.laikas or 0) > 300)) then P.atnaujinti() end
     end
     T("Prekeivių pardavimai", nil, true)
+    imgui.PushTextWrapPos(0)
     TPilkas(KOMANDOS.pardavimai .. " - visų prekeivių pardavimai per 7 dienas (senesnių serveris nesaugo). Raudonai - kaina "
         .. "neatitinka kainoraščio. Vielos už 20.000€ (bendradarbiui) ir paketai nežymimi. Pirkėjo [N] ir [N][P] - nalogo kainos, "
         .. "[P] - paslaugų kainos. Paspaudus nicką - nukopijuojamas.")
+    imgui.PopTextWrapPos()
+    T("NEPAMIRŠK DAR KARTĄ PATIKRINTI PARDAVIMŲ PER PAČIO SERVERIO /VISIPARDAVIMAI", SPALVA_RAUDONA)
     imgui.Separator()
     if P.kraunama then
         local r = rinkimas.pardavimai

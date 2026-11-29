@@ -4,6 +4,9 @@ Autorius: Dex. Naujausia versija viršuje.
 
 Versijos: 1 – dialogų versija, 2 – mimgui. 2.x.x: vidurinis skaičius keičiasi su didesniais pakeitimais, paskutinis – su smulkiais.
 
+## 2.19.3
+- Pardavimuose po aprašymu raudonai: „NEPAMIRŠK DAR KARTĄ PATIKRINTI PARDAVIMŲ PER PAČIO SERVERIO /VISIPARDAVIMAI“. Aprašymas nebe nukerpamas – keliamas į kitą eilutę.
+
 ## 2.19.2
 - Pardavimai perkelti į Darbų patikrą: prie Prekeivių, šalia „Tikrinti“, mygtukas „Pardavimai“ atidaro pardavimus toje pačioje skiltyje (grįžti – „< Atgal į Darbų patikrą“). Atskiro punkto kairiajame meniu nebėra.
 
