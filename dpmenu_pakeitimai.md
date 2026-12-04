@@ -4,6 +4,11 @@ Autorius: Dex. Naujausia versija viršuje.
 
 Versijos: 1 – dialogų versija, 2 – mimgui. 2.x.x: vidurinis skaičius keičiasi su didesniais pakeitimais, paskutinis – su smulkiais.
 
+## 2.20.0 – Ekonomika
+- Nauja skiltis „Ekonomika“ (Analizės įrankiai): kiekvienam prisijungusiam žaidėjui paeiliui /info, iš jo paimama „Kišenėje“ ir „Banke“. Lentelėje – nickas (ID), kišenė, bankas ir abiejų suma, apačioje – iš viso ir vidurkis.
+- Rikiuojama paspaudus stulpelio pavadinimą (numatyta – pagal sumą, didžiausi viršuje), paieška pagal nicką, „Kopijuoti lentelę“, nicką paspaudus – nukopijuojamas. Neigiamos sumos (pvz. banke -420€) – raudonai.
+- Rinkimą galima sustabdyti („Stabdyti“) – tada rodoma, kas jau surinkta. Kol renkama, lentelė pildosi gyvai.
+
 ## 2.19.4
 - Direktoriuose, pasirinkus darbą, nauji mygtukai „Patikrinti darbo /paliko“ ir „Patikrinti darbo /ismete“: kaip ir /dfondas – užsideda to darbo direktorių, išsiunčia komandą ir nusiima.
 
