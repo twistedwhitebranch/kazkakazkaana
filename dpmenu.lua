@@ -1,6 +1,6 @@
 script_name("DPKT meniu")
 script_author("Dex")
-script_version("2.19.3")
+script_version("2.19.4")
 
 require "lib.moonloader"
 local sampev = require "lib.samp.events"
@@ -3508,6 +3508,9 @@ end
 -- Po kiekvieno atnaujinimo čia pridedamas naujas įrašas (ir pakeičiamas script_version).
 -- Versijų istorija (naujausia viršuje). Rodoma skiltyje „Pakeitimai“.
 local PAKEITIMAI = {
+    { versija = "2.19.4", pakeitimai = {
+        "Direktoriuose, pasirinkus darbą, nauji mygtukai „Patikrinti darbo /paliko“ ir „Patikrinti darbo /ismete“: kaip ir /dfondas – užsideda to darbo direktorių, išsiunčia komandą ir nusiima.",
+    } },
     { versija = "2.19.3", pakeitimai = {
         "Pardavimuose po aprašymu raudonai: „NEPAMIRŠK DAR KARTĄ PATIKRINTI PARDAVIMŲ PER PAČIO SERVERIO /VISIPARDAVIMAI“. Aprašymas nebe nukerpamas – keliamas į kitą eilutę.",
     } },
@@ -4492,6 +4495,14 @@ TURINYS.direktoriai = function()
     imgui.SameLine()
     if imgui.Button("Tikrinti darbo /visidarbuotojai", imgui.ImVec2(w, 0)) then
         if darbas then vykdytiDirektoriausSeka(darbas, "/visidarbuotojai") else klaida("Nežinomas šio darbo direktoriaus ID.") end
+    end
+
+    if imgui.Button("Patikrinti darbo /paliko", imgui.ImVec2(w, 0)) then
+        if darbas then vykdytiDirektoriausSeka(darbas, "/paliko") else klaida("Nežinomas šio darbo direktoriaus ID.") end
+    end
+    imgui.SameLine()
+    if imgui.Button("Patikrinti darbo /ismete", imgui.ImVec2(w, 0)) then
+        if darbas then vykdytiDirektoriausSeka(darbas, "/ismete") else klaida("Nežinomas šio darbo direktoriaus ID.") end
     end
 
     if imgui.Button("Direktoriaus aktyvumas (7d.)", imgui.ImVec2(w, 0)) then
