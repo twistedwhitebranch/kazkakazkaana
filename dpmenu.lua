@@ -1,6 +1,6 @@
 script_name("DPKT meniu")
 script_author("Dex")
-script_version("2.20.0")
+script_version("2.20.1")
 
 require "lib.moonloader"
 local sampev = require "lib.samp.events"
@@ -2411,6 +2411,8 @@ local ekonomika = {
     stabdyti = false,
     rikiuoti = "suma", mazejant = true,
     paieska = new.char[32](),
+    nickas = new.char[32](),     -- vieno žaidėjo patikrai
+    vienas = nil,                -- { nickas, kraunama, kisene, bankas, laikas, nera, klaida }
 }
 
 -- prisijungę žaidėjai (be NPC), su savimi
@@ -2461,6 +2463,55 @@ function ekonomika.tikrinti()
             E.stabdyti and " (sustabdyta)" or "", E.suma(s.kisene), E.suma(s.bankas)))
         uzimtas = false
         baigtiEiga(E.stabdyti and "nutraukta" or nil)
+    end)
+end
+
+-- vieno žaidėjo /info; rezultatas - ekonomika.vienas, o jei žaidėjas yra lentelėje - atnaujinama ir jo eilutė
+-- (jei nėra - pridedama)
+function ekonomika.tikrintiViena(nickas)
+    local E = ekonomika
+    nickas = apkarpyti(nickas or "")
+    if not teisingasNickas(nickas) then
+        E.vienas = { nickas = nickas, klaida = "Netinkamas nickas. Formatas Vardas_Pavarde." }
+        return
+    end
+    if uzimtas then klaida("Palauk, kol baigsis ankstesnis veiksmas.") return end
+    local function irasyti(kisene, bankas, nera)
+        E.vienas = { nickas = nickas, kisene = kisene, bankas = bankas, nera = nera, laikas = os.date("%H:%M:%S") }
+        if nera then return end
+        local d = E.duomenys
+        if not d then
+            d = { irasai = {}, viso = 0, gauta = os.date("%Y-%m-%d %H:%M") }
+            E.duomenys = d
+        end
+        for _, e in ipairs(d.irasai) do
+            if e.nickas:lower() == nickas:lower() then
+                e.kisene, e.bankas, e.atnaujinta = kisene, bankas, E.vienas.laikas
+                return
+            end
+        end
+        d.irasai[#d.irasai + 1] = { nickas = nickas, id = "-", kisene = kisene, bankas = bankas, atnaujinta = E.vienas.laikas }
+    end
+    -- Dev režimas su atsitiktine lentele: nieko nesiunčiam
+    if E.duomenys and E.duomenys.atsitiktiniai then
+        irasyti(math.floor(math.random() ^ 3 * 600000000), math.floor(math.random() ^ 3 * 900000000))
+        return
+    end
+    uzimtas = true
+    E.vienas = { nickas = nickas, kraunama = true }
+    prieiga.klaida = nil
+    lua_thread.create(function()
+        local info, nezaidzia = uzklausos.info(nickas)
+        uzimtas = false
+        if prieiga.klaida then
+            E.vienas = { nickas = nickas, klaida = "Neturi prieigos prie " .. tostring(prieiga.klaida) .. "." }
+        elseif nezaidzia then
+            E.vienas = { nickas = nickas, klaida = "Toks žaidėjas nežaidžia." }
+        elseif not info or (not info.kisene and not info.bankas) then
+            irasyti(nil, nil, true)
+        else
+            irasyti(info.kisene, info.bankas)
+        end
     end)
 end
 
@@ -3610,6 +3661,10 @@ end
 -- Po kiekvieno atnaujinimo čia pridedamas naujas įrašas (ir pakeičiamas script_version).
 -- Versijų istorija (naujausia viršuje). Rodoma skiltyje „Pakeitimai“.
 local PAKEITIMAI = {
+    { versija = "2.20.1", pakeitimai = {
+        "Ekonomikoje – vieno žaidėjo patikra: įvedi nicką arba pasirenki iš prisijungusiųjų sąrašo, „Tikrinti“ (arba Enter) – parodo jo kišenę, banką ir sumą, be visų tikrinimo. Jei žaidėjas yra lentelėje, jo eilutė atnaujinama, jei nėra – pridedama.",
+        "Ekonomikos lentelėje prie kiekvieno žaidėjo – „Atnaujinti“: iš naujo paima tik jo /info (užvedus pelę – kada paskutinį kartą atnaujinta).",
+    } },
     { versija = "2.20.0", pavadinimas = "Ekonomika", pakeitimai = {
         "Nauja skiltis „Ekonomika“ (Analizės įrankiai): kiekvienam prisijungusiam žaidėjui paeiliui /info, iš jo paimama „Kišenėje“ ir „Banke“. Lentelėje – nickas (ID), kišenė, bankas ir abiejų suma, apačioje – iš viso ir vidurkis.",
         "Rikiuojama paspaudus stulpelio pavadinimą (numatyta – pagal sumą, didžiausi viršuje), paieška pagal nicką, „Kopijuoti lentelę“, nicką paspaudus – nukopijuojamas. Neigiamos sumos (pvz. banke -420€) – raudonai.",
@@ -5737,6 +5792,60 @@ TURINYS.ekonomika = function()
     imgui.InputText("Ieškoti nicko##eko_paieska", E.paieska, ffi.sizeof(E.paieska))
     imgui.PopItemWidth()
 
+    -- vieno žaidėjo patikra
+    imgui.Separator()
+    T("Vienas žaidėjas:")
+    imgui.SameLine()
+    imgui.PushItemWidth(190)
+    local enter = imgui.InputText("##eko_nickas", E.nickas, ffi.sizeof(E.nickas), imgui.InputTextFlags.EnterReturnsTrue)
+    imgui.PopItemWidth()
+    imgui.SameLine()
+    imgui.PushItemWidth(170)
+    if imgui.BeginCombo("##eko_online", "Prisijungę...") then
+        local filtras = skaityti(E.nickas):lower()
+        for _, z in ipairs(E.zaidejai()) do
+            if filtras == "" or z.nickas:lower():find(filtras, 1, true) then
+                if imgui.Selectable(string.format("%s (%d)##eko_z%d", z.nickas, z.id, z.id), false) then
+                    irasyti(E.nickas, z.nickas)
+                end
+            end
+        end
+        imgui.EndCombo()
+    end
+    imgui.PopItemWidth()
+    imgui.SameLine()
+    local kraunama = E.vienas and E.vienas.kraunama
+    if (imgui.SmallButton("Tikrinti##eko_vienas") or enter) and not kraunama and not E.vyksta then
+        E.tikrintiViena(skaityti(E.nickas))
+    end
+    local v = E.vienas
+    if v then
+        if v.kraunama then
+            TPilkas(v.nickas .. ": gaunama /info...")
+        elseif v.klaida then
+            T(v.nickas .. ": " .. v.klaida, SPALVA_RAUDONA)
+        elseif v.nera then
+            T(v.nickas .. ": /info atsakyme nėra kišenės ir banko.", SPALVA_GELTONA)
+        else
+            T(v.nickas)
+            imgui.SameLine()
+            TPilkas("Kišenėje")
+            imgui.SameLine()
+            T(E.suma(v.kisene) .. " €", (v.kisene or 0) < 0 and SPALVA_RAUDONA or nil)
+            imgui.SameLine()
+            TPilkas("  Banke")
+            imgui.SameLine()
+            T(E.suma(v.bankas) .. " €", (v.bankas or 0) < 0 and SPALVA_RAUDONA or nil)
+            imgui.SameLine()
+            TPilkas("  Iš viso")
+            imgui.SameLine()
+            T(E.suma((v.kisene or 0) + (v.bankas or 0)) .. " €", SPALVA_ZALIA)
+            imgui.SameLine()
+            TPilkas("(" .. v.laikas .. ")")
+        end
+    end
+    imgui.Separator()
+
     local d = E.vyksta and { irasai = E.vyksta.irasai, viso = E.vyksta.viso } or E.duomenys
     if not d then
         TPilkas("Duomenų dar nėra. Spausk \"Tikrinti visus\".")
@@ -5809,11 +5918,12 @@ TURINYS.ekonomika = function()
     local apacia = imgui.GetTextLineHeightWithSpacing() * 2 + 12
     imgui.BeginChild("##eko_lentele", imgui.ImVec2(0, -apacia), false)
     local function stulpeliai(id)
-        lentelesStulpeliai(5, id, true)
+        lentelesStulpeliai(6, id, true)
         imgui.SetColumnWidth(0, imgui.CalcTextSize("000").x + 20)
         imgui.SetColumnWidth(1, imgui.CalcTextSize("Vardas_Pavardenis_XX (000)").x + 20)
         imgui.SetColumnWidth(2, imgui.CalcTextSize("-9.999.999.999 €").x + 24)
         imgui.SetColumnWidth(3, imgui.CalcTextSize("-9.999.999.999 €").x + 24)
+        imgui.SetColumnWidth(4, imgui.CalcTextSize("-9.999.999.999 €").x + 24)
     end
     stulpeliai("##eko_st")
     TPilkas("#") imgui.NextColumn()
@@ -5821,6 +5931,7 @@ TURINYS.ekonomika = function()
     antraste("Kišenėje", "kisene")
     antraste("Banke", "bankas")
     antraste("Iš viso", "suma")
+    imgui.NextColumn()
     imgui.Separator()
     for i, e in ipairs(rodomi) do
         TPilkas(tostring(i)) imgui.NextColumn()
@@ -5834,6 +5945,13 @@ TURINYS.ekonomika = function()
         pinigai(e.kisene)
         pinigai(e.bankas)
         pinigai((e.kisene or e.bankas) and (e.kisene or 0) + (e.bankas or 0) or nil)
+        if not E.vyksta then
+            if imgui.SmallButton("Atnaujinti##eko_a" .. i) then E.tikrintiViena(e.nickas) end
+            if imgui.IsItemHovered() then
+                imgui.SetTooltip("Iš naujo paimti tik šio žaidėjo /info" .. (e.atnaujinta and ("\nPaskutinį kartą: " .. e.atnaujinta) or ""))
+            end
+        end
+        imgui.NextColumn()
     end
     stulpeliuPabaiga()
     if #rodomi == 0 then TPilkas("Nieko nerasta.") end
@@ -5847,10 +5965,12 @@ TURINYS.ekonomika = function()
     pinigai(s.bankas)
     pinigai(s.suma)
     imgui.NextColumn()
+    imgui.NextColumn()
     T(string.format("Vidurkis (%d)", s.nSuma), SPALVA_GELTONA) imgui.NextColumn()
     pinigai(s.nKisene > 0 and math.floor(s.kisene / s.nKisene + 0.5) or nil)
     pinigai(s.nBankas > 0 and math.floor(s.bankas / s.nBankas + 0.5) or nil)
     pinigai(s.nSuma > 0 and math.floor(s.suma / s.nSuma + 0.5) or nil)
+    imgui.NextColumn()
     stulpeliuPabaiga()
 end
 

@@ -4,6 +4,10 @@ Autorius: Dex. Naujausia versija viršuje.
 
 Versijos: 1 – dialogų versija, 2 – mimgui. 2.x.x: vidurinis skaičius keičiasi su didesniais pakeitimais, paskutinis – su smulkiais.
 
+## 2.20.1
+- Ekonomikoje – vieno žaidėjo patikra: įvedi nicką arba pasirenki iš prisijungusiųjų sąrašo, „Tikrinti“ (arba Enter) – parodo jo kišenę, banką ir sumą, be visų tikrinimo. Jei žaidėjas yra lentelėje, jo eilutė atnaujinama, jei nėra – pridedama.
+- Ekonomikos lentelėje prie kiekvieno žaidėjo – „Atnaujinti“: iš naujo paima tik jo /info (užvedus pelę – kada paskutinį kartą atnaujinta).
+
 ## 2.20.0 – Ekonomika
 - Nauja skiltis „Ekonomika“ (Analizės įrankiai): kiekvienam prisijungusiam žaidėjui paeiliui /info, iš jo paimama „Kišenėje“ ir „Banke“. Lentelėje – nickas (ID), kišenė, bankas ir abiejų suma, apačioje – iš viso ir vidurkis.
 - Rikiuojama paspaudus stulpelio pavadinimą (numatyta – pagal sumą, didžiausi viršuje), paieška pagal nicką, „Kopijuoti lentelę“, nicką paspaudus – nukopijuojamas. Neigiamos sumos (pvz. banke -420€) – raudonai.
