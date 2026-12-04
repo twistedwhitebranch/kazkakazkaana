@@ -4,6 +4,10 @@ Autorius: Dex. Naujausia versija viršuje.
 
 Versijos: 1 – dialogų versija, 2 – mimgui. 2.x.x: vidurinis skaičius keičiasi su didesniais pakeitimais, paskutinis – su smulkiais.
 
+## 2.20.2
+- Ekonomikoje – „Pinigų kaita per laikotarpį“: vieno žaidėjo /info kiekvienai dienai nuo..iki (mygtukai 7 d., 14 d., 30 d.; daugiausia 93 d.). Lentelė Data | Kišenėje | Banke | Iš viso | Pokytis (nuo ankstesnės dienos, žaliai/raudonai), viršuje – viso laikotarpio pokytis ir grafikas. Galima sustabdyti.
+- Ekonomikos lentelės stulpelio pavadinime nebėra „ v“ / „ ^“: stulpelis, pagal kurį rikiuojama, dabar geltonas, o kryptis parašyta užvedus pelę.
+
 ## 2.20.1
 - Ekonomikoje – vieno žaidėjo patikra: įvedi nicką arba pasirenki iš prisijungusiųjų sąrašo, „Tikrinti“ (arba Enter) – parodo jo kišenę, banką ir sumą, be visų tikrinimo. Jei žaidėjas yra lentelėje, jo eilutė atnaujinama, jei nėra – pridedama.
 - Ekonomikos lentelėje prie kiekvieno žaidėjo – „Atnaujinti“: iš naujo paima tik jo /info (užvedus pelę – kada paskutinį kartą atnaujinta).

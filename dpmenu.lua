@@ -1,6 +1,6 @@
 script_name("DPKT meniu")
 script_author("Dex")
-script_version("2.20.1")
+script_version("2.20.2")
 
 require "lib.moonloader"
 local sampev = require "lib.samp.events"
@@ -2413,6 +2413,11 @@ local ekonomika = {
     paieska = new.char[32](),
     nickas = new.char[32](),     -- vieno žaidėjo patikrai
     vienas = nil,                -- { nickas, kraunama, kisene, bankas, laikas, nera, klaida }
+    -- pinigų kaita per laikotarpį: /info nickas data kiekvienai dienai
+    kaitaNickas = new.char[32](), kaitaNuo = new.char[16](), kaitaIki = new.char[16](),
+    kaita = nil,                 -- { nickas, datos, irasai = { [i] = {kisene, bankas} | false }, vyksta, gauta, klaida }
+    kaitaKlaida = nil,
+    KAITA_MAX_DIENU = 93,
 }
 
 -- prisijungę žaidėjai (be NPC), su savimi
@@ -2512,6 +2517,77 @@ function ekonomika.tikrintiViena(nickas)
         else
             irasyti(info.kisene, info.bankas)
         end
+    end)
+end
+
+-- Pinigų kaita: /info nickas data kiekvienai dienai nuo..iki. Kiekviena diena - kiek tą dieną buvo
+-- kišenėje ir banke; lentelėje ir pokytis nuo ankstesnės dienos.
+function ekonomika.tikrintiKaita(nickas, nuoTekstas, ikiTekstas)
+    local E = ekonomika
+    nickas = apkarpyti(nickas or "")
+    local nuo, iki = datosLaikas(nuoTekstas or ""), datosLaikas(ikiTekstas or "")
+    E.kaitaKlaida = nil
+    if not teisingasNickas(nickas) then E.kaitaKlaida = "Netinkamas nickas. Formatas Vardas_Pavarde." return end
+    if not nuo then E.kaitaKlaida = "Netinkama pradžios data. Formatas MMMM-MM-DD." return end
+    if not iki then E.kaitaKlaida = "Netinkama pabaigos data. Formatas MMMM-MM-DD." return end
+    if nuo > os.time() then E.kaitaKlaida = "Pradžios data negali būti ateityje." return end
+    if iki < nuo then E.kaitaKlaida = "Pabaigos data negali būti ankstesnė už pradžios." return end
+    local dienu = math.floor((iki - nuo) / 86400 + 0.5) + 1
+    if dienu > E.KAITA_MAX_DIENU then E.kaitaKlaida = string.format("Daugiausia %d dienų vienu kartu.", E.KAITA_MAX_DIENU) return end
+    if uzimtas then klaida("Palauk, kol baigsis ankstesnis veiksmas.") return end
+    local datos = {}
+    for i = 0, dienu - 1 do datos[#datos + 1] = os.date(DATOS_FORMATAS, nuo + i * 86400) end
+    local K = { nickas = nickas, datos = datos, irasai = {}, vyksta = true }
+    E.kaita, E.stabdyti = K, false
+    -- Dev režimas su atsitiktine lentele: nieko nesiunčiam
+    if E.duomenys and E.duomenys.atsitiktiniai then
+        local k, b = math.random(0, 50000000), math.random(0, 200000000)
+        for i = 1, #datos do
+            k = math.max(0, k + math.random(-8000000, 9000000))
+            b = b + math.random(-15000000, 20000000)
+            K.irasai[i] = math.random() < 0.1 and false or { kisene = k, bankas = b }
+        end
+        K.vyksta, K.gauta = false, os.date("%Y-%m-%d %H:%M")
+        return
+    end
+    uzimtas = true
+    pradetiEiga("Pinigų kaita: " .. nickas, #datos, true)
+    prieiga.klaida = nil
+    lua_thread.create(function()
+        for i, data in ipairs(datos) do
+            if E.stabdyti then break end
+            eiga.dabar, eiga.tekstas = i - 1, string.format("Pinigų kaita: %s %s (%d/%d)", nickas, data, i, #datos)
+            prieiga.pauze()
+            local info, nezaidzia = uzklausos.info(nickas, data)
+            if prieiga.klaida then
+                K.vyksta, K.klaida = false, "Neturi prieigos prie " .. tostring(prieiga.klaida) .. "."
+                return nutrauktiPatikra(nil)
+            end
+            if nezaidzia then
+                K.klaida = "Toks žaidėjas nežaidžia."
+                break
+            end
+            K.irasai[i] = (info and (info.kisene or info.bankas)) and { kisene = info.kisene, bankas = info.bankas } or false
+        end
+        K.vyksta, K.gauta, K.sustabdyta = false, os.date("%Y-%m-%d %H:%M"), E.stabdyti
+        local pirmas, paskutinis
+        for i = 1, #datos do
+            local e = K.irasai[i]
+            if e then
+                local suma = (e.kisene or 0) + (e.bankas or 0)
+                pirmas = pirmas or suma
+                paskutinis = suma
+            end
+        end
+        if pirmas then
+            local pok = paskutinis - pirmas
+            pranesimas(string.format("Pinigų kaita %s: %s %s € per %d d.", nickas, pok >= 0 and "+" or "-",
+                formatuotiSuma(math.abs(pok)), #datos))
+        else
+            pranesimas(string.format("Pinigų kaita %s: /info atsakymuose kišenės ir banko nebuvo.", nickas))
+        end
+        uzimtas = false
+        baigtiEiga(E.stabdyti and "nutraukta" or nil)
     end)
 end
 
@@ -3661,6 +3737,10 @@ end
 -- Po kiekvieno atnaujinimo čia pridedamas naujas įrašas (ir pakeičiamas script_version).
 -- Versijų istorija (naujausia viršuje). Rodoma skiltyje „Pakeitimai“.
 local PAKEITIMAI = {
+    { versija = "2.20.2", pakeitimai = {
+        "Ekonomikoje – „Pinigų kaita per laikotarpį“: vieno žaidėjo /info kiekvienai dienai nuo..iki (mygtukai 7 d., 14 d., 30 d.; daugiausia 93 d.). Lentelė Data | Kišenėje | Banke | Iš viso | Pokytis (nuo ankstesnės dienos, žaliai/raudonai), viršuje – viso laikotarpio pokytis ir grafikas. Galima sustabdyti.",
+        "Ekonomikos lentelės stulpelio pavadinime nebėra „ v“ / „ ^“: stulpelis, pagal kurį rikiuojama, dabar geltonas, o kryptis parašyta užvedus pelę.",
+    } },
     { versija = "2.20.1", pakeitimai = {
         "Ekonomikoje – vieno žaidėjo patikra: įvedi nicką arba pasirenki iš prisijungusiųjų sąrašo, „Tikrinti“ (arba Enter) – parodo jo kišenę, banką ir sumą, be visų tikrinimo. Jei žaidėjas yra lentelėje, jo eilutė atnaujinama, jei nėra – pridedama.",
         "Ekonomikos lentelėje prie kiekvieno žaidėjo – „Atnaujinti“: iš naujo paima tik jo /info (užvedus pelę – kada paskutinį kartą atnaujinta).",
@@ -5763,6 +5843,131 @@ TURINYS.ef_t  = function() eventFondai.rodyti("t") end
 TURINYS.ef_e  = function() eventFondai.rodyti("e") end
 
 -- skiltis "Užblokavimai"
+-- Ekonomikoje: "Pinigų kaita per laikotarpį" (vieno žaidėjo /info kiekvienai dienai nuo..iki)
+function ekonomika.kaitosBlokas()
+    local E = ekonomika
+    if skaityti(E.kaitaNuo) == "" then irasyti(E.kaitaNuo, os.date(DATOS_FORMATAS, os.time() - 7 * 86400)) end
+    if skaityti(E.kaitaIki) == "" then irasyti(E.kaitaIki, os.date(DATOS_FORMATAS)) end
+    if not imgui.CollapsingHeader("Pinigų kaita per laikotarpį##eko_kaita") then return end
+    -- nickas: jei tuščias - iš "Vienas žaidėjas" laukelio
+    if skaityti(E.kaitaNickas) == "" and skaityti(E.nickas) ~= "" then irasyti(E.kaitaNickas, skaityti(E.nickas)) end
+    imgui.PushItemWidth(190)
+    imgui.InputText("Nickas##eko_k_nick", E.kaitaNickas, ffi.sizeof(E.kaitaNickas))
+    imgui.PopItemWidth()
+    imgui.SameLine()
+    imgui.PushItemWidth(100)
+    imgui.InputText("Nuo##eko_k_nuo", E.kaitaNuo, ffi.sizeof(E.kaitaNuo))
+    imgui.SameLine()
+    imgui.InputText("Iki##eko_k_iki", E.kaitaIki, ffi.sizeof(E.kaitaIki))
+    imgui.PopItemWidth()
+    for _, n in ipairs({ 7, 14, 30 }) do
+        imgui.SameLine()
+        if imgui.SmallButton(n .. " d.##eko_k_" .. n) then
+            irasyti(E.kaitaNuo, os.date(DATOS_FORMATAS, os.time() - (n - 1) * 86400))
+            irasyti(E.kaitaIki, os.date(DATOS_FORMATAS))
+        end
+    end
+    local K = E.kaita
+    imgui.SameLine()
+    if K and K.vyksta then
+        if imgui.SmallButton("Stabdyti##eko_k_stop") then E.stabdyti = true end
+    elseif imgui.SmallButton("Rodyti kaitą##eko_k_tikr") and not E.vyksta then
+        E.tikrintiKaita(skaityti(E.kaitaNickas), skaityti(E.kaitaNuo), skaityti(E.kaitaIki))
+    end
+    local nuo, iki = datosLaikas(skaityti(E.kaitaNuo)), datosLaikas(skaityti(E.kaitaIki))
+    if nuo and iki and iki >= nuo then
+        local dienu = math.floor((iki - nuo) / 86400 + 0.5) + 1
+        TPilkas(string.format("%d d. - %d /info, apie %d s", dienu, dienu, math.ceil(dienu * (math.max(PAUZE / 1000, 0.3) + 0.1))))
+    end
+    if E.kaitaKlaida then T(E.kaitaKlaida, SPALVA_RAUDONA) end
+    if not K then return end
+    if K.klaida then T(K.nickas .. ": " .. K.klaida, SPALVA_RAUDONA) end
+
+    -- lentelė: Data | Kišenėje | Banke | Iš viso | Pokytis (nuo ankstesnės dienos su duomenimis)
+    local eiluciu, pirmas, paskutinis, pirmaData, paskData, grafikas = 0, nil, nil, nil, nil, {}
+    for i = 1, #K.datos do
+        if K.irasai[i] ~= nil then eiluciu = eiluciu + 1 end
+        local e = K.irasai[i]
+        if e then
+            local suma = (e.kisene or 0) + (e.bankas or 0)
+            if not pirmas then pirmas, pirmaData = suma, K.datos[i] end
+            paskutinis, paskData = suma, K.datos[i]
+            grafikas[#grafikas + 1] = suma
+        end
+    end
+    T(K.nickas)
+    imgui.SameLine()
+    if K.vyksta then
+        TPilkas(string.format("gaunama... %d / %d d.", eiluciu, #K.datos))
+    else
+        TPilkas(string.format("%s - %s%s", K.datos[1], K.datos[#K.datos], K.sustabdyta and " (sustabdyta)" or ""))
+    end
+    if pirmas and paskutinis and pirmaData ~= paskData then
+        local pok = paskutinis - pirmas
+        imgui.SameLine()
+        TPilkas("  Pokytis:")
+        imgui.SameLine()
+        T(string.format("%s%s €", pok >= 0 and "+" or "-", formatuotiSuma(math.abs(pok))), pok >= 0 and SPALVA_ZALIA or SPALVA_RAUDONA)
+        imgui.SameLine()
+        TPilkas(string.format("(%s → %s)", pirmaData, paskData))
+    end
+    if #grafikas >= 2 then
+        local mn, mx = grafikas[1], grafikas[1]
+        local masyvas = new.float[#grafikas]()
+        for i, v in ipairs(grafikas) do
+            masyvas[i - 1] = v
+            if v < mn then mn = v end
+            if v > mx then mx = v end
+        end
+        local tarpas = math.max((mx - mn) * 0.1, 1)
+        imgui.PlotLines("##eko_k_graf", masyvas, #grafikas, 0, "Iš viso", mn - tarpas, mx + tarpas,
+            imgui.ImVec2(imgui.GetContentRegionAvail().x, 70))
+    end
+
+    local h = math.min(eiluciu + 1, 10) * imgui.GetTextLineHeightWithSpacing() + 16
+    imgui.BeginChild("##eko_k_lentele", imgui.ImVec2(0, h), true)
+    lentelesStulpeliai(5, "##eko_k_st", true)
+    imgui.SetColumnWidth(0, imgui.CalcTextSize("2026-12-05").x + 20)
+    for k = 1, 3 do imgui.SetColumnWidth(k, imgui.CalcTextSize("-9.999.999.999 €").x + 24) end
+    TPilkas("Data") imgui.NextColumn()
+    TPilkas("Kišenėje") imgui.NextColumn()
+    TPilkas("Banke") imgui.NextColumn()
+    TPilkas("Iš viso") imgui.NextColumn()
+    TPilkas("Pokytis") imgui.NextColumn()
+    imgui.Separator()
+    local ankstesne
+    for i = 1, #K.datos do
+        local e = K.irasai[i]
+        if e ~= nil then
+            TPilkas(K.datos[i]) imgui.NextColumn()
+            if e == false then
+                TPilkas("nėra duomenų") imgui.NextColumn()
+                imgui.NextColumn() imgui.NextColumn() imgui.NextColumn()
+            else
+                local suma = (e.kisene or 0) + (e.bankas or 0)
+                for _, v in ipairs({ e.kisene, e.bankas }) do
+                    if v == nil then TPilkas("-") else T(E.suma(v) .. " €", v < 0 and SPALVA_RAUDONA or nil) end
+                    imgui.NextColumn()
+                end
+                T(E.suma(suma) .. " €") imgui.NextColumn()
+                if ankstesne then
+                    local pok = suma - ankstesne
+                    if pok == 0 then TPilkas("0")
+                    else T(string.format("%s%s €", pok > 0 and "+" or "-", formatuotiSuma(math.abs(pok))),
+                        pok > 0 and SPALVA_ZALIA or SPALVA_RAUDONA) end
+                else
+                    TPilkas("-")
+                end
+                imgui.NextColumn()
+                ankstesne = suma
+            end
+        end
+    end
+    stulpeliuPabaiga()
+    imgui.EndChild()
+    imgui.Separator()
+end
+
 -- skiltis "Ekonomika"
 TURINYS.ekonomika = function()
     local E = ekonomika
@@ -5846,6 +6051,8 @@ TURINYS.ekonomika = function()
     end
     imgui.Separator()
 
+    E.kaitosBlokas()
+
     local d = E.vyksta and { irasai = E.vyksta.irasai, viso = E.vyksta.viso } or E.duomenys
     if not d then
         TPilkas("Duomenų dar nėra. Spausk \"Tikrinti visus\".")
@@ -5901,10 +6108,24 @@ TURINYS.ekonomika = function()
         TPilkas(string.format("Neatsakė / nėra duomenų: %d", s.neatsake))
     end
 
+    -- pagal kurį stulpelį rikiuojama - jo pavadinimas geltonas, kryptis - užvedus pelę
     local function antraste(pav, raktas)
-        local zyme = E.rikiuoti == raktas and (E.mazejant and " v" or " ^") or ""
-        if imgui.Selectable(pav .. zyme .. "##eko_r_" .. raktas, false) then
-            if E.rikiuoti == raktas then E.mazejant = not E.mazejant
+        local aktyvus = E.rikiuoti == raktas
+        if aktyvus then imgui.PushStyleColor(imgui.Col.Text, SPALVA_GELTONA) end
+        local paspausta = imgui.Selectable(pav .. "##eko_r_" .. raktas, false)
+        if aktyvus then imgui.PopStyleColor() end
+        if imgui.IsItemHovered() then
+            if not aktyvus then
+                imgui.SetTooltip("Spausk - rikiuoti pagal šį stulpelį")
+            elseif raktas == "nickas" then
+                imgui.SetTooltip(E.mazejant and "Rikiuojama nuo Z iki A. Spausk - apversti." or "Rikiuojama nuo A iki Z. Spausk - apversti.")
+            else
+                imgui.SetTooltip(E.mazejant and "Rikiuojama: didžiausi viršuje. Spausk - apversti."
+                    or "Rikiuojama: mažiausi viršuje. Spausk - apversti.")
+            end
+        end
+        if paspausta then
+            if aktyvus then E.mazejant = not E.mazejant
             else E.rikiuoti, E.mazejant = raktas, raktas ~= "nickas" end
         end
         imgui.NextColumn()
