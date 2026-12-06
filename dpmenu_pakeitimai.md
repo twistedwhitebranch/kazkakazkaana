@@ -4,6 +4,9 @@ Autorius: Dex. Naujausia versija viršuje.
 
 Versijos: 1 – dialogų versija, 2 – mimgui. 2.x.x: vidurinis skaičius keičiasi su didesniais pakeitimais, paskutinis – su smulkiais.
 
+## 2.21.0
+- Nustatymuose (Patikros) – „Tikrinti prieigą prie komandų“. Išjungus, kai serveris į /skirtidir ar kitą scripto komandą atsako „Tokios komandos nėra“, patikra nebenutraukiama ir direktorius nenuimamas – kitos komandos siunčiamos toliau. Statuse parašoma, kuri komanda neprieinama, o event fonduose „Davei ... €“ tokiu atveju nerašoma. Pagal nutylėjimą tikrinimas įjungtas, kaip iki šiol.
+
 ## 2.20.2
 - Ekonomikoje – „Pinigų kaita per laikotarpį“: vieno žaidėjo /info kiekvienai dienai nuo..iki (mygtukai 7 d., 14 d., 30 d.; daugiausia 93 d.). Lentelė Data | Kišenėje | Banke | Iš viso | Pokytis (nuo ankstesnės dienos, žaliai/raudonai), viršuje – viso laikotarpio pokytis ir grafikas. Galima sustabdyti.
 - Ekonomikos lentelės stulpelio pavadinime nebėra „ v“ / „ ^“: stulpelis, pagal kurį rikiuojama, dabar geltonas, o kryptis parašyta užvedus pelę.

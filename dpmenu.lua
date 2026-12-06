@@ -1,6 +1,6 @@
 script_name("DPKT meniu")
 script_author("Dex")
-script_version("2.20.2")
+script_version("2.21.0")
 
 require "lib.moonloader"
 local sampev = require "lib.samp.events"
@@ -214,6 +214,7 @@ local NUMATYTI_NUSTATYMAI = {
     nustVersija = 4,             -- nustatymų failo versija (senų nustatymų perkėlimui)
     autoAtnaujinimai = true,     -- įkėlus scriptą tikrinti GitHub ir atsinaujinti
     blokuotiF4 = true,           -- F4 nieko nedaro (be "Returning to class selection after next death")
+    tikrintiPrieiga = true,      -- "Tokios komandos nėra" nutraukia patikrą; išjungus - komandos vykdomos toliau
 }
 local nust = {}
 local nustatymaiPakeisti = false
@@ -1645,8 +1646,15 @@ function sampev.onServerMessage(spalva, tekstas)
     if prieiga.komanda and localClock() - prieiga.laikas < 3
             and nuimtiSpalvas(tekstas):find(KONST.TOKIOS_KOMANDOS_NERA, 1, true) then
         local komanda = prieiga.komanda:match("^(/%S+)") or prieiga.komanda
-        prieiga.klaida, prieiga.komanda = komanda, nil
-        statusoIrasas("Neturi prieigos prie komandos " .. komanda .. ".", "ispejimas")
+        prieiga.komanda = nil
+        if nust.tikrintiPrieiga then
+            prieiga.klaida = komanda
+            statusoIrasas("Neturi prieigos prie komandos " .. komanda .. ".", "ispejimas")
+        else
+            -- prieigos tikrinimas išjungtas: nieko nenutraukiam, tik pažymim (kad nebūtų rašoma, jog pavyko)
+            prieiga.ignoruota = komanda
+            statusoIrasas("Serveris atsakė „Tokios komandos nėra“ į " .. komanda .. " – tęsiama (prieigos tikrinimas išjungtas).", "ispejimas")
+        end
         return false
     end
 
@@ -2243,13 +2251,14 @@ function eventFondai.duoti(id, nickas, suma)
     end
     -- "Davei" rašom tik įsitikinę, kad serveris neatsakė "Tokios komandos nėra" (prieigos nėra)
     eventFondai.duodama = localClock()
-    prieiga.klaida = nil
+    prieiga.klaida, prieiga.ignoruota = nil, nil
     siusti(komanda)
     lua_thread.create(function()
         local pradzia = localClock()
-        while not prieiga.klaida and localClock() - pradzia < math.max(LAUKTI_ILGIAUSIAI, 1.5) do wait(50) end
+        while not prieiga.klaida and not prieiga.ignoruota and localClock() - pradzia < math.max(LAUKTI_ILGIAUSIAI, 1.5) do wait(50) end
         eventFondai.duodama = nil
-        if prieiga.klaida then
+        if prieiga.klaida or prieiga.ignoruota then
+            prieiga.ignoruota = nil
             -- "Neturi prieigos prie komandos /mgduoti." jau parašė bendras "Tokios komandos nėra" apdorojimas
             eventFondai.beDuoti[id] = true
             prieiga.klaida = nil
@@ -3737,6 +3746,9 @@ end
 -- Po kiekvieno atnaujinimo čia pridedamas naujas įrašas (ir pakeičiamas script_version).
 -- Versijų istorija (naujausia viršuje). Rodoma skiltyje „Pakeitimai“.
 local PAKEITIMAI = {
+    { versija = "2.21.0", pakeitimai = {
+        "Nustatymuose (Patikros) – „Tikrinti prieigą prie komandų“. Išjungus, kai serveris į /skirtidir ar kitą scripto komandą atsako „Tokios komandos nėra“, patikra nebenutraukiama ir direktorius nenuimamas – kitos komandos siunčiamos toliau. Statuse parašoma, kuri komanda neprieinama, o event fonduose „Davei ... €“ tokiu atveju nerašoma. Pagal nutylėjimą tikrinimas įjungtas, kaip iki šiol.",
+    } },
     { versija = "2.20.2", pakeitimai = {
         "Ekonomikoje – „Pinigų kaita per laikotarpį“: vieno žaidėjo /info kiekvienai dienai nuo..iki (mygtukai 7 d., 14 d., 30 d.; daugiausia 93 d.). Lentelė Data | Kišenėje | Banke | Iš viso | Pokytis (nuo ankstesnės dienos, žaliai/raudonai), viršuje – viso laikotarpio pokytis ir grafikas. Galima sustabdyti.",
         "Ekonomikos lentelės stulpelio pavadinime nebėra „ v“ / „ ^“: stulpelis, pagal kurį rikiuojama, dabar geltonas, o kryptis parašyta užvedus pelę.",
@@ -5618,6 +5630,13 @@ TURINYS.nustatymai = function()
     slankiklisFloat("laukti", "Kiek laukti serverio atsakymo", 0.3, 5, "%.1f s")
     TPilkas("Pauzė skaičiuojama nuo išsiųstos komandos, todėl atsakymo laukimas prie jos nebepridedamas.")
     slankiklisInt("persijungimoMin", "Persijungimo tarp paskyrų riba", 1, 120, "%d min")
+    zymimasis("tikrintiPrieiga", "Tikrinti prieigą prie komandų", "„Tokios komandos nėra“ nutraukia patikrą")
+    if not nust.tikrintiPrieiga then
+        imgui.PushTextWrapPos(0)
+        T("Prieigos tikrinimas išjungtas: net jei serveris atsako „Tokios komandos nėra“ (pvz. į /skirtidir), patikra "
+            .. "nenutraukiama ir kitos komandos siunčiamos toliau. Statuse vis tiek parašoma, kuri komanda neprieinama.", SPALVA_GELTONA)
+        imgui.PopTextWrapPos()
+    end
 
     skyrius("Atnaujinimai")
     zymimasis("autoAtnaujinimai", "Automatiniai atnaujinimai", "įkėlus scriptą tikrina GitHub ir atsinaujina")
