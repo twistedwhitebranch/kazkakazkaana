@@ -4,6 +4,11 @@ Autorius: Dex. Naujausia versija viršuje.
 
 Versijos: 1 – dialogų versija, 2 – mimgui. 2.x.x: vidurinis skaičius keičiasi su didesniais pakeitimais, paskutinis – su smulkiais.
 
+## 2.22.0
+- Analizės įrankiuose – nauja skiltis „/dirbau“: įvedi nicką (tuščia – savo), scriptas pats perverčia visus /dirbau puslapius (Toliau, kol lieka tik „Gerai“) ir viską parodo vienoje lentelėje: darbas, kada įsidarbino, kada baigė, kiek dirbo, ar paliko / buvo išmestas / dirba dabar, direktorius. Viršuje – dabartinis darbas, kiek kartų paliko ir buvo išmestas; paieška pagal darbą, „Kopijuoti“ ir visi įrašai kaip serverio lange.
+- Tuščias darbo pavadinimas (pvz. prie Giedrius_Gangs) rodomas kaip „Narkotikų prekeiviai“ – taip anksčiau vadinosi šis darbas.
+- Mafijos ir gaujos (Cosa Nostra, Immortal, Grove Street, The Ballas) laikomos antru darbu: įstojus į jas pagrindinis darbas nesibaigia, o lentelėje jos pažymėtos „(2-as)“. „Dabar“ rodo abu darbus.
+
 ## 2.21.0
 - Nustatymuose (Patikros) – „Tikrinti prieigą prie komandų“. Išjungus, kai serveris į /skirtidir ar kitą scripto komandą atsako „Tokios komandos nėra“, patikra nebenutraukiama ir direktorius nenuimamas – kitos komandos siunčiamos toliau. Statuse parašoma, kuri komanda neprieinama, o event fonduose „Davei ... €“ tokiu atveju nerašoma. Pagal nutylėjimą tikrinimas įjungtas, kaip iki šiol.
 

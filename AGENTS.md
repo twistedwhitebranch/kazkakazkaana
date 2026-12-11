@@ -24,7 +24,8 @@ juodieji sąrašai. Autorius: Dex. UI – mimgui. Visa kalba – lietuvių.
 Skiltys (eilės tvarka): SULIETUVINIMAS, NUSTATYMAI (`KOMANDOS`, darbų / direktorių ID, konstantos), VARTOTOJO
 NUSTATYMAI (`NUMATYTI_NUSTATYMAI`, `nust`), PAGALBINĖS, BŪSENA, ATSITIKTINIAI DUOMENYS, SERVERIO ATSAKYMŲ
 ATPAŽINIMAS (`/visidarbuotojai`, `/dfondas`, `/info` parseriai), RINKIMO BŪSENA (`rinkimas.*` – ką šiuo metu renka
-hook'ai), PREKEIVIŲ PARDAVIMAI, SERVERIO PRANEŠIMAI (hook'ai), VEIKSMAI (patikros per `/skirtidir`), EKONOMIKA,
+hook'ai), PREKEIVIŲ PARDAVIMAI, DARBŲ ISTORIJA (`/dirbau` – visi puslapiai verčiami hook'e, tuščias darbas =
+„Narkotikų prekeiviai“), SERVERIO PRANEŠIMAI (hook'ai), VEIKSMAI (patikros per `/skirtidir`), EKONOMIKA,
 JUODIEJI SĄRAŠAI, UI dalys (`KONST.SKIRTUKAI`, `TURINYS.<id>`), MAIN, ir failo gale – versijos pasirinkimo blokas
 (`/dpversija`, `DPKT_PRISEGTA`), kuris apgaubia `main`.
 

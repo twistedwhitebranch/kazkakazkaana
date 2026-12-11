@@ -1,6 +1,6 @@
 script_name("DPKT meniu")
 script_author("Dex")
-script_version("2.21.0")
+script_version("2.22.0")
 
 require "lib.moonloader"
 local sampev = require "lib.samp.events"
@@ -149,6 +149,8 @@ KONST.DIREKT_DARBAI = {
 -- Komandos. %d / %s pakeičiami ID arba nicku.
 -- (vienoje lentelėje: Lua leidžia ne daugiau kaip 200 lokalių kintamųjų)
 local KOMANDOS = {
+    dirbau               = "/dirbau",             -- savo darbų istorija
+    dirbauZaidejo        = "/dirbau %s",          -- kito žaidėjo darbų istorija
     darboKeitimas        = "/noriudarbo %d",
     direktorius          = "/skirtidir %s %d",    -- nickas, darbo ID (0 = nuimti)
     direktoriusOffline   = "/skirtidiroff %s %d", -- neprisijungusiam: nickas, 0 = nuimti
@@ -1532,6 +1534,194 @@ function pardavimai.atnaujinti()
     end)
 end
 
+---------------------------------------------------------------- DARBŲ ISTORIJA (/dirbau)
+-- Serverio langas „<Nickas> darbų istorija“ (naujausi viršuje), mygtukai „Toliau“ / „Atšaukti“, paskutiniame - „Gerai“:
+--   "Paliktas darbas 2025-11-11 22:37:13 „Cosa Nostra" dir: "
+--   "Įsidarbinta 2024-11-17 19:07:06 „Prekeivis" dir: Giedrius_Gangs"
+--   "Išmestas iš darbo 2024-10-26 12:55:04 „Immortal" dir: "
+-- Scriptas verčia visus puslapius pats ir viską rodo vienoje lentelėje. Tuščias darbo pavadinimas („ ") -
+-- senasis darbas „Narkotikų prekeiviai“ (serveris jo pavadinimo nebeparodo).
+local dirbau = {
+    duomenys = nil,      -- { nickas, ivykiai = { {tipas, laikas, darbas, dir} } (naujausi pirmi), periodai, gauta, puslapiai }
+    kraunama = false, klaida = nil,
+    nickas = new.char[32](), paieska = new.char[32](),
+    TUSCIAS = "Narkotikų prekeiviai",
+    MAFIJOS = { "cosa nostra", "immortal", "grove street", "the ballas", "ballas" },   -- antras darbas
+    PUSLAPIU_RIBA = 100, PAUZE_MS = 250,
+    TIPAI = { { "Paliktas darbas", "paliko" }, { "Įsidarbinta", "isidarbino" }, { "Išmestas iš darbo", "ismestas" } },
+}
+rinkimas.dirbau = nil   -- { ivykiai, matyti, puslapiai, paskutinis, baigta } kol verčiami /dirbau puslapiai
+
+-- viena lango eilutė (cp1257) -> įvykis arba nil
+function dirbau.eilute(tekstas)
+    local pavyko, u = pcall(u8, nuimtiSpalvas(tekstas))
+    local t = apkarpyti(pavyko and u or nuimtiSpalvas(tekstas))
+    for _, tp in ipairs(dirbau.TIPAI) do
+        if t:sub(1, #tp[1]) == tp[1] then
+            local likutis = apkarpyti(t:sub(#tp[1] + 1))
+            local laikas, po = likutis:match("^(%d%d%d%d%-%d%d%-%d%d %d%d:%d%d:%d%d)%s*(.*)$")
+            if not laikas then return nil end
+            -- „Darbas" arba „Darbas“
+            local darbas, dir = po:match('^„(.-)"%s*dir:%s*(.-)%s*$')
+            if not darbas then darbas, dir = po:match("^„(.-)“%s*dir:%s*(.-)%s*$") end
+            if not darbas then darbas, dir = po:match("^(.-)%s*dir:%s*(.-)%s*$") end
+            darbas = apkarpyti(darbas or po)
+            return { tipas = tp[2], laikas = laikas, darbas = darbas ~= "" and darbas or dirbau.TUSCIAS,
+                senas = darbas == "", dir = (dir and dir ~= "") and dir or nil }
+        end
+    end
+    return nil
+end
+
+-- iš hook'o: vienas puslapis
+function dirbau.langas(id, antraste, mygtukas1, mygtukas2, tekstas)
+    local r = rinkimas.dirbau
+    local a = tostring(antraste)
+    if not r or not (a:find(ltu("darbų istorija"), 1, true) or a:find("istorija", 1, true)) then return nil end
+    r.nickas = r.nickas or apkarpyti(nuimtiSpalvas(a)):match("^(%S+)")
+    local nauju = 0
+    for eil in (tostring(tekstas) .. "\n"):gmatch("(.-)\n") do
+        local e = dirbau.eilute(eil)
+        if e then
+            local raktas = e.tipas .. "|" .. e.laikas .. "|" .. e.darbas
+            if not r.matyti[raktas] then
+                r.matyti[raktas] = true
+                r.ivykiai[#r.ivykiai + 1] = e
+                nauju = nauju + 1
+            end
+        end
+    end
+    r.puslapiai, r.paskutinis = r.puslapiai + 1, localClock()
+    -- „Toliau“ - kuris mygtukas (1 = 1, 2 = 0); paskutiniame puslapyje tik „Gerai“
+    local toliau
+    if tostring(mygtukas1):find("Toliau", 1, true) then toliau = 1
+    elseif tostring(mygtukas2):find("Toliau", 1, true) then toliau = 0 end
+    if toliau and nauju > 0 and r.puslapiai < dirbau.PUSLAPIU_RIBA then
+        lua_thread.create(function()
+            wait(dirbau.PAUZE_MS)
+            r.paskutinis = localClock()
+            sampSendDialogResponse(id, toliau, 0, "")
+        end)
+    else
+        local uzdaryti = toliau == 1 and 0 or 1
+        lua_thread.create(function() wait(0) sampSendDialogResponse(id, uzdaryti, 0, "") end)
+        r.baigta = true
+    end
+    return false
+end
+
+-- įvykiai -> darbo periodai (nuo įsidarbinimo iki palikimo / išmetimo), naujausi pirmi
+-- mafijos / gaujos - antras darbas: įstojus į jas pagrindinis darbas nesibaigia
+function dirbau.antras(darbas)
+    local d = tostring(darbas or ""):lower()
+    for _, m in ipairs(dirbau.MAFIJOS) do if d:find(m, 1, true) then return true end end
+    return false
+end
+
+-- įvykiai -> darbo periodai (nuo įsidarbinimo iki palikimo / išmetimo), naujausi pirmi.
+-- Du atskiri „lizdai“: pagrindinis darbas ir mafija/gauja (antras darbas).
+function dirbau.periodai(ivykiai)
+    local seni = {}
+    for i = #ivykiai, 1, -1 do seni[#seni + 1] = ivykiai[i] end   -- seniausi pirmi
+    local r, atviri = {}, {}   -- atviri[false] - pagrindinis, atviri[true] - mafija/gauja
+    for _, e in ipairs(seni) do
+        local antras = dirbau.antras(e.darbas)
+        if e.tipas == "isidarbino" then
+            -- įsidarbino kitur tame pačiame lizde, nepalikęs ankstesnio (pvz. per /noriudarbo) - ankstesnis baigėsi tada
+            local buvo = atviri[antras]
+            if buvo then buvo.iki, buvo.pabaiga = e.laikas, "perejo" r[#r + 1] = buvo end
+            atviri[antras] = { darbas = e.darbas, senas = e.senas, nuo = e.laikas, dir = e.dir, antras = antras }
+        else
+            local buvo = atviri[antras]
+            if buvo and buvo.darbas == e.darbas then
+                buvo.iki, buvo.pabaiga, buvo.dirIki = e.laikas, e.tipas, e.dir
+                r[#r + 1] = buvo
+                atviri[antras] = nil
+            else
+                -- pradžia ankstesniame puslapyje nei turim (ar nesutampa) - nuo nežinomas
+                if buvo then buvo.pabaiga = "nezinoma" r[#r + 1] = buvo atviri[antras] = nil end
+                r[#r + 1] = { darbas = e.darbas, senas = e.senas, iki = e.laikas, pabaiga = e.tipas, dirIki = e.dir, antras = antras }
+            end
+        end
+    end
+    for _, k in ipairs({ false, true }) do
+        if atviri[k] then atviri[k].pabaiga = "dirba" r[#r + 1] = atviri[k] end
+    end
+    -- naujausi pirmi (pagal pradžią, o jei jos nėra - pagal pabaigą)
+    table.sort(r, function(x, y) return (x.nuo or x.iki or "") > (y.nuo or y.iki or "") end)
+    return r
+end
+
+-- "2025-11-11 22:37:13" -> laikas (sekundės)
+local function dirbauLaikas(t)
+    local Y, M, D, h, m, s = tostring(t or ""):match("^(%d+)%-(%d+)%-(%d+) (%d+):(%d+):(%d+)$")
+    if not Y then return nil end
+    return os.time({ year = tonumber(Y), month = tonumber(M), day = tonumber(D), hour = tonumber(h), min = tonumber(m), sec = tonumber(s) })
+end
+
+function dirbau.trukme(nuo, iki)
+    local a, b = dirbauLaikas(nuo), iki and dirbauLaikas(iki) or os.time()
+    if not a or not b then return nil, "?" end
+    local s = math.max(0, b - a)
+    if s < 3600 then return s, string.format("%d min", math.floor(s / 60)) end
+    if s < 86400 then return s, string.format("%d val.", math.floor(s / 3600)) end
+    return s, string.format("%d d.", math.floor(s / 86400))
+end
+
+function dirbau.tikrinti(nickas)
+    local D = dirbau
+    nickas = apkarpyti(nickas or "")
+    if nickas ~= "" and not teisingasNickas(nickas) then D.klaida = "Netinkamas nickas. Formatas Vardas_Pavarde." return end
+    if uzimtas or rinkimas.banai or rinkimas.efondas or rinkimas.pardavimai or rinkimas.dirbau then
+        klaida("Palauk, kol baigsis ankstesnis veiksmas.") return
+    end
+    if nust.dev then
+        D.duomenys = D.atsitiktiniai(nickas ~= "" and nickas or "Vardas_Pavarde")
+        D.klaida = nil
+        return
+    end
+    D.kraunama, D.klaida = true, nil
+    prieiga.klaida = nil
+    local r = { ivykiai = {}, matyti = {}, puslapiai = 0, paskutinis = localClock() }
+    rinkimas.dirbau = r
+    siusti(nickas ~= "" and string.format(KOMANDOS.dirbauZaidejo, nickas) or KOMANDOS.dirbau)
+    lua_thread.create(function()
+        while rinkimas.dirbau == r and not r.baigta and not prieiga.klaida
+                and localClock() - r.paskutinis < LAUKTI_ILGIAUSIAI + 2 do
+            wait(100)
+        end
+        if rinkimas.dirbau == r then rinkimas.dirbau = nil end
+        D.kraunama = false
+        if prieiga.klaida then
+            D.klaida = "Neturi prieigos prie /dirbau."
+        elseif r.puslapiai > 0 then
+            D.duomenys = { nickas = r.nickas or (nickas ~= "" and nickas or "?"), ivykiai = r.ivykiai,
+                periodai = D.periodai(r.ivykiai), gauta = os.date("%Y-%m-%d %H:%M"), puslapiai = r.puslapiai }
+            pranesimas(string.format("/dirbau %s: %d įrašų (%d psl.).", D.duomenys.nickas, #r.ivykiai, r.puslapiai))
+        else
+            D.klaida = "Negautas atsakymas į /dirbau" .. (nickas ~= "" and (" " .. nickas) or "") .. "."
+            klaida(D.klaida)
+        end
+    end)
+end
+
+-- Dev režimui
+function dirbau.atsitiktiniai(nickas)
+    local DARBAI = { "Cosa Nostra", "Prekeivis", "Immortal", "Reporteris", "Radistas", "Interpolas", "Policininkas",
+        "Mechanikas", "", "Grove Street", "Tolimųjų reisų vairuotojas", "Kareivis", "Apsauginis" }
+    local ivykiai, laikas = {}, os.time() - math.random(1, 30) * 86400
+    for _ = 1, math.random(8, 16) do
+        local darbas = DARBAI[math.random(#DARBAI)]
+        local dir = VARDAI[math.random(#VARDAI)] .. "_" .. PAVARDES[math.random(#PAVARDES)]
+        local pab = math.random() < 0.3 and "Išmestas iš darbo" or "Paliktas darbas"
+        ivykiai[#ivykiai + 1] = dirbau.eilute(saugusLtu(string.format('%s %s „%s" dir: %s', pab, os.date("%Y-%m-%d %H:%M:%S", laikas), darbas, dir)))
+        laikas = laikas - math.random(1, 120) * 86400
+        ivykiai[#ivykiai + 1] = dirbau.eilute(saugusLtu(string.format('Įsidarbinta %s „%s" dir: %s', os.date("%Y-%m-%d %H:%M:%S", laikas), darbas, dir)))
+        laikas = laikas - math.random(60, 86400 * 3)
+    end
+    return { nickas = nickas, ivykiai = ivykiai, periodai = dirbau.periodai(ivykiai), gauta = os.date("%Y-%m-%d %H:%M"), atsitiktiniai = true }
+end
+
 ---------------------------------------------------------------- SERVERIO PRANEŠIMAI (G kill, /kick)
 -- Renkami iš chato, kol žaidėjas prisijungęs; istorija saugoma faile.
 --   "[Serveris] Luck_Corvelli (40) tikriausiai nužudė Dyzel_God (20) lipdamas į tr. priemonę"
@@ -1731,6 +1921,12 @@ function sampev.onShowDialog(id, stilius, antraste, mygtukas1, mygtukas2, teksta
     -- /visipardavimai: puslapius renkam ir verčiam patys, serverio lango nerodom
     if rinkimas.pardavimai then
         local r = pardavimai.langas(id, antraste, mygtukas1, mygtukas2, tekstas)
+        if r ~= nil then return r end
+    end
+
+    -- /dirbau: „<Nickas> darbų istorija“ - visus puslapius verčiam patys
+    if rinkimas.dirbau then
+        local r = dirbau.langas(id, antraste, mygtukas1, mygtukas2, tekstas)
         if r ~= nil then return r end
     end
 
@@ -3563,6 +3759,7 @@ KONST.SKIRTUKAI = {
     { id = "sutapimas",   pavadinimas = "Paskyrų sutapimas" },
     { id = "serverio",    pavadinimas = "Serverio pranešimai" },
     { id = "ekonomika",   pavadinimas = "Ekonomika" },
+    { id = "dirbau",      pavadinimas = "/dirbau" },
     { grupe = "Event" },
     { id = "ef_mg",       pavadinimas = "Mafijų, gaujų fondas" },
     { id = "ef_t",        pavadinimas = "Teisėsaugos fondas" },
@@ -3746,6 +3943,11 @@ end
 -- Po kiekvieno atnaujinimo čia pridedamas naujas įrašas (ir pakeičiamas script_version).
 -- Versijų istorija (naujausia viršuje). Rodoma skiltyje „Pakeitimai“.
 local PAKEITIMAI = {
+    { versija = "2.22.0", pakeitimai = {
+        "Analizės įrankiuose – nauja skiltis „/dirbau“: įvedi nicką (tuščia – savo), scriptas pats perverčia visus /dirbau puslapius (Toliau, kol lieka tik „Gerai“) ir viską parodo vienoje lentelėje: darbas, kada įsidarbino, kada baigė, kiek dirbo, ar paliko / buvo išmestas / dirba dabar, direktorius. Viršuje – dabartinis darbas, kiek kartų paliko ir buvo išmestas; paieška pagal darbą, „Kopijuoti“ ir visi įrašai kaip serverio lange.",
+        "Tuščias darbo pavadinimas (pvz. prie Giedrius_Gangs) rodomas kaip „Narkotikų prekeiviai“ – taip anksčiau vadinosi šis darbas.",
+        "Mafijos ir gaujos (Cosa Nostra, Immortal, Grove Street, The Ballas) laikomos antru darbu: įstojus į jas pagrindinis darbas nesibaigia, o lentelėje jos pažymėtos „(2-as)“. „Dabar“ rodo abu darbus.",
+    } },
     { versija = "2.21.0", pakeitimai = {
         "Nustatymuose (Patikros) – „Tikrinti prieigą prie komandų“. Išjungus, kai serveris į /skirtidir ar kitą scripto komandą atsako „Tokios komandos nėra“, patikra nebenutraukiama ir direktorius nenuimamas – kitos komandos siunčiamos toliau. Statuse parašoma, kuri komanda neprieinama, o event fonduose „Davei ... €“ tokiu atveju nerašoma. Pagal nutylėjimą tikrinimas įjungtas, kaip iki šiol.",
     } },
@@ -4085,6 +4287,7 @@ KONST.PAGRINDINIO_SKILTYS = {
     { "Nustatymai",     "Dev režimas (atsitiktiniai duomenys testavimui), pauzės, chato ir lango nustatymai." },
     { "Užblokavimai",   "Paskutiniai ban (/bans): kas, kas užblokavo, kada, už ką. Užblokuotą galima atblokuoti (/unban)." },
     { "Ekonomika",      "Kiekvieno prisijungusio žaidėjo /info: kiek pinigų kišenėje ir banke, apačioje - iš viso ir vidurkis." },
+    { "/dirbau",        "Žaidėjo darbų istorija: scriptas perverčia visus puslapius, rodo kiekvieną darbą – nuo kada iki kada, kiek dirbo, paliko ar išmestas, direktorius." },
     { "Event",          "Mafijų, gaujų (/mgfondas), Teisėsaugos (/tfondas) ir Event (/efondas) fondai: išrašai ir pinigų davimas." },
     { "Pakeitimai",     "Visų versijų pakeitimų istorija." },
 }
@@ -5988,6 +6191,147 @@ function ekonomika.kaitosBlokas()
 end
 
 -- skiltis "Ekonomika"
+-- skiltis "/dirbau" (darbų istorija)
+local DIRBAU_PABAIGA = {
+    paliko = { "paliko", SPALVA_GELTONA }, ismestas = { "išmestas", SPALVA_RAUDONA },
+    dirba = { "dirba dabar", SPALVA_ZALIA }, nezinoma = { "?", nil }, perejo = { "perėjo į kitą", nil },
+}
+
+TURINYS.dirbau = function()
+    local D = dirbau
+    T("Darbų istorija (/dirbau)", nil, true)
+    imgui.PushTextWrapPos(0)
+    TPilkas("Scriptas pats perverčia visus /dirbau puslapius ir parodo viską vienoje lentelėje: kada įsidarbino, kada paliko "
+        .. "ar buvo išmestas, kiek dirbo, kas buvo direktorius. Tuščias darbo pavadinimas – „" .. D.TUSCIAS .. "“.")
+    imgui.PopTextWrapPos()
+    imgui.Separator()
+
+    imgui.PushItemWidth(180)
+    imgui.InputText("Vardas_Pavarde##db_nick", D.nickas, ffi.sizeof(D.nickas))
+    imgui.PopItemWidth()
+    imgui.SameLine()
+    if D.kraunama then
+        TPilkas("Renkama..." .. (rinkimas.dirbau and string.format(" %d psl.", rinkimas.dirbau.puslapiai) or ""))
+    elseif spalvotasMygtukas("Tikrinti##db_tikr", MYGTUKAS_ZALIAS) then
+        D.tikrinti(skaityti(D.nickas))
+    end
+    imgui.SameLine()
+    TPilkas("tuščia – tavo paties")
+    if nust.dev then imgui.SameLine() TPilkas("(Dev: atsitiktiniai duomenys)") end
+    if D.klaida then T(D.klaida, SPALVA_RAUDONA) end
+    imgui.Separator()
+
+    local d = D.duomenys
+    if not d then
+        if not D.kraunama then TPilkas("Įvesk nicką ir spausk „Tikrinti“.") end
+        return
+    end
+
+    -- suvestinė
+    local paliko, ismestas, darbu, dabar = 0, 0, {}, {}
+    local skirtingu = 0
+    for _, p in ipairs(d.periodai) do
+        if p.pabaiga == "paliko" then paliko = paliko + 1 elseif p.pabaiga == "ismestas" then ismestas = ismestas + 1
+        elseif p.pabaiga == "dirba" then dabar[#dabar + 1] = p.darbas .. " (nuo " .. p.nuo:sub(1, 10) .. ")" end
+        if not darbu[p.darbas] then darbu[p.darbas] = true skirtingu = skirtingu + 1 end
+    end
+    T(tostring(d.nickas), SPALVA_AKCENTAS)
+    imgui.SameLine()
+    TPilkas(string.format("Gauta: %s   Įrašų: %d%s", tostring(d.gauta), #d.ivykiai,
+        d.puslapiai and string.format(" (%d psl.)", d.puslapiai) or ""))
+    if d.atsitiktiniai then imgui.SameLine() T("Dev: atsitiktiniai duomenys", SPALVA_GELTONA) end
+    T(string.format("Dabar: %s", #dabar > 0 and table.concat(dabar, ", ") or "nedirba (pagal istoriją)"),
+        #dabar > 0 and SPALVA_ZALIA or nil)
+    imgui.SameLine()
+    TPilkas(string.format("   Darbų: %d (skirtingų: %d)   Paliko: %d   Išmestas: %d", #d.periodai, skirtingu, paliko, ismestas))
+
+    imgui.PushItemWidth(170)
+    imgui.InputText("Ieškoti darbo##db_ies", D.paieska, ffi.sizeof(D.paieska))
+    imgui.PopItemWidth()
+    imgui.SameLine()
+    if imgui.SmallButton("Kopijuoti##db_kop") then
+        local t = { tostring(d.nickas) .. " darbų istorija" }
+        for _, p in ipairs(d.periodai) do
+            local _, truk = dirbau.trukme(p.nuo, p.iki)
+            t[#t + 1] = string.format("%s%s: %s – %s (%s), %s%s", p.darbas, p.antras and " (2-as darbas)" or "", p.nuo or "?", p.iki or "dabar",
+                p.nuo and truk or "?", DIRBAU_PABAIGA[p.pabaiga][1], p.dir and (", dir: " .. p.dir) or "")
+        end
+        kopijavimas.kopijuoti(table.concat(t, "\n"), "db_kop")
+    end
+    kopijavimas.uzuomina("db_kop")
+    imgui.Separator()
+
+    -- lentelė: kiekvienas darbo periodas
+    local paieska = skaityti(D.paieska):lower()
+    imgui.BeginChild("##db_lent", imgui.ImVec2(0, 0), false)
+    lentelesStulpeliai(6, "##db_st", true)
+    local function w(t) return math.floor(imgui.CalcTextSize(t).x) + 20 end
+    imgui.SetColumnWidth(0, w("Tolimųjų reisų vairuotojas"))
+    imgui.SetColumnWidth(1, w("2026-12-11 22:37"))
+    imgui.SetColumnWidth(2, w("2026-12-11 22:37"))
+    imgui.SetColumnWidth(3, w("1234 d."))
+    imgui.SetColumnWidth(4, w("dirba dabar"))
+    TPilkas("Darbas") imgui.NextColumn()
+    TPilkas("Įsidarbino") imgui.NextColumn()
+    TPilkas("Baigė") imgui.NextColumn()
+    TPilkas("Dirbo") imgui.NextColumn()
+    TPilkas("Kaip baigė") imgui.NextColumn()
+    TPilkas("Direktorius") imgui.NextColumn()
+    imgui.Separator()
+    local rodyta = 0
+    for _, p in ipairs(d.periodai) do
+        if paieska == "" or p.darbas:lower():find(paieska, 1, true) then
+            rodyta = rodyta + 1
+            T(p.darbas, p.senas and SPALVA_GELTONA or nil)
+            if p.senas and imgui.IsItemHovered() then
+                imgui.SetTooltip("Serveris rodo tuščią pavadinimą – tai senasis darbas „" .. D.TUSCIAS .. "“")
+            end
+            if p.antras then
+                imgui.SameLine()
+                TPilkas("(2-as)")
+                if imgui.IsItemHovered() then imgui.SetTooltip("Mafija / gauja – antras darbas, pagrindinis darbas tuo metu nesibaigia") end
+            end
+            imgui.NextColumn()
+            if p.nuo then T(p.nuo:sub(1, 16)) else TPilkas("? (ankstesnis)") end
+            imgui.NextColumn()
+            if p.iki then T(p.iki:sub(1, 16)) else TPilkas(p.pabaiga == "dirba" and "–" or "?") end
+            imgui.NextColumn()
+            if p.nuo then
+                local _, truk = dirbau.trukme(p.nuo, p.iki)
+                T(truk)
+            else
+                TPilkas("?")
+            end
+            imgui.NextColumn()
+            local pb = DIRBAU_PABAIGA[p.pabaiga] or DIRBAU_PABAIGA.nezinoma
+            if pb[2] then T(pb[1], pb[2]) else TPilkas(pb[1]) end
+            imgui.NextColumn()
+            if p.dir and p.dirIki and p.dir ~= p.dirIki then
+                T(p.dir) imgui.SameLine() TPilkas("-> " .. p.dirIki)
+            elseif p.dir or p.dirIki then
+                T(p.dir or p.dirIki)
+            else
+                TPilkas("–")
+            end
+            imgui.NextColumn()
+        end
+    end
+    stulpeliuPabaiga()
+    if rodyta == 0 then TPilkas("Nieko nerasta.") end
+
+    -- neapdoroti įrašai (kaip serverio lange)
+    imgui.Spacing()
+    if imgui.CollapsingHeader(string.format("Visi įrašai, kaip serverio lange (%d)##db_visi", #d.ivykiai)) then
+        local PAV = { paliko = "Paliktas darbas", isidarbino = "Įsidarbinta", ismestas = "Išmestas iš darbo" }
+        for _, e in ipairs(d.ivykiai) do
+            local spalva = e.tipas == "ismestas" and SPALVA_RAUDONA or (e.tipas == "isidarbino" and SPALVA_ZALIA or nil)
+            local txt = string.format("%s %s „%s“ dir: %s", PAV[e.tipas], e.laikas, e.darbas, e.dir or "")
+            if spalva then T(txt, spalva) else TPilkas(txt) end
+        end
+    end
+    imgui.EndChild()
+end
+
 TURINYS.ekonomika = function()
     local E = ekonomika
     T("Ekonomika", nil, true)
